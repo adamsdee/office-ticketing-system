@@ -1,0 +1,2459 @@
+const STORAGE_KEY = "buyBetterDeskState.v3";
+const LEGACY_STORAGE_KEY = "buyBetterDeskState.v2";
+const SESSION_KEY = "buyBetterDeskCurrentUser.v1";
+const REMEMBER_KEY = "buyBetterDeskRememberedUsername.v1";
+const TREATMENT_HOURS = 24;
+const API_BASE = "";
+const SYNC_INTERVAL_MS = 3000;
+const TIME_ZONES = [
+  "Africa/Lagos",
+  "Africa/Accra",
+  "Africa/Nairobi",
+  "Africa/Johannesburg",
+  "Europe/London",
+  "Europe/Paris",
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+];
+
+const roles = {
+  super_admin: {
+    label: "Super Admin",
+    views: ["dashboard", "backend", "tickets", "assets", "users", "knowledge", "settings"],
+    permissions: ["Full system setup", "Role access", "Ticket customization", "Asset register", "All dashboards", "All tickets", "Edit ticket history"],
+  },
+  admin: {
+    label: "Admin",
+    views: ["dashboard", "backend", "tickets", "assets", "users", "knowledge", "settings"],
+    permissions: ["Ticket customization", "Asset register", "All non-superadmin activity", "People management", "Knowledge base"],
+  },
+  team_lead: {
+    label: "Team Lead",
+    views: ["dashboard", "tickets", "users", "knowledge"],
+    permissions: ["Team members only", "Team tickets", "Team activity logs", "Ticket assignment"],
+  },
+  user: {
+    label: "User",
+    views: ["dashboard", "tickets", "knowledge"],
+    permissions: ["Raise ticket", "Track own requests", "Reply to support", "Read knowledge base"],
+  },
+};
+
+const viewLabels = {
+  dashboard: "Dashboard",
+  backend: "Backend",
+  tickets: "Tickets",
+  assets: "Assets",
+  users: "People",
+  knowledge: "Knowledge Base",
+  settings: "Settings",
+};
+
+const defaultState = {
+  activeView: "dashboard",
+  activeTicketId: "TK-1004",
+  activeArticleTitle: "How to request software access",
+  activePersonId: null,
+  peopleViewMode: "tiles",
+  ticketFilter: "all",
+  editingUserId: null,
+  editingAssetId: null,
+  activeActivityLogId: null,
+  activityLogFilters: {
+    search: "",
+    status: "all",
+    activity: "all",
+    user: "all",
+    dateFrom: "",
+    dateTo: "",
+  },
+  activeHistoryTicketId: null,
+  assetCounterConfig: ["Laptop", "Mobile Phone", "POS"],
+  notificationSettings: {
+    emailEnabled: false,
+    smtpHost: "",
+    smtpPort: "587",
+    senderName: "BuyBetter Service Desk",
+    senderEmail: "",
+    recipients: "",
+    emailNewTicket: true,
+    emailLateTicket: true,
+    emailAssignedTicket: true,
+    soundEnabled: true,
+  },
+  timeSettings: {
+    timeZone: "Africa/Lagos",
+    manualEnabled: false,
+    manualDateTime: "",
+    manualSetAt: "",
+  },
+  lookups: {
+    category: ["Hardware", "Software", "Network", "Access", "Facilities", "General"],
+    priority: ["Critical", "High", "Medium", "Low"],
+    impact: ["High", "Medium", "Low"],
+    urgency: ["High", "Medium", "Low"],
+    channel: ["Portal", "Email", "Phone", "Walk-in", "Teams"],
+    status: ["Open", "In Progress", "Waiting for User", "Resolved", "Closed"],
+    team: ["IT Support", "Infrastructure", "Applications", "Facilities", "HR Services", "Finance", "Operations"],
+    department: ["Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"],
+  },
+  people: [
+    makePerson("U-001", "superadmin", "admin123", "Amara", "Okafor", "super_admin", "Executive Support", "Executive Support", "amara@buybetter.local"),
+    makePerson("U-002", "admin", "admin123", "Daniel", "Cole", "admin", "IT", "IT Support", "daniel@buybetter.local"),
+    makePerson("U-007", "admin2", "admin123", "Ada", "Nwosu", "admin", "IT", "IT Support", "ada@buybetter.local"),
+    makePerson("U-003", "lead", "lead123", "Mina", "Yusuf", "team_lead", "Applications", "Applications", "mina@buybetter.local"),
+    makePerson("U-004", "tara", "user123", "Tara", "James", "user", "Applications", "Applications", "tara@buybetter.local", "U-003"),
+    makePerson("U-005", "victor", "user123", "Victor", "Ade", "user", "Applications", "Applications", "victor@buybetter.local", "U-003"),
+    makePerson("U-006", "nora", "user123", "Nora", "Bello", "user", "Finance", "Finance", "nora@buybetter.local"),
+  ],
+  tickets: [
+    makeTicket({
+      id: "TK-1001",
+      title: "Laptop battery drains within one hour",
+      description: "Assigned laptop loses charge quickly and interrupts field work.",
+      requesterId: "U-004",
+      team: "Applications",
+      assignedToId: "U-002",
+      category: "Hardware",
+      priority: "High",
+      impact: "High",
+      urgency: "Medium",
+      channel: "Portal",
+      status: "In Progress",
+      createdAt: "2026-06-24 09:10",
+      comments: [{ authorId: "U-002", body: "Battery health report requested.", internal: false, at: "2026-06-24 10:00" }],
+      history: [
+        historyItem("2026-06-24 09:10", "U-004", "Created ticket"),
+        historyItem("2026-06-24 10:00", "U-002", "Assigned to Daniel Cole"),
+        historyItem("2026-06-24 10:05", "U-002", "Status changed to In Progress"),
+      ],
+    }),
+    makeTicket({
+      id: "TK-1002",
+      title: "Unable to access payroll folder",
+      description: "Access denied after department transfer.",
+      requesterId: "U-005",
+      team: "Applications",
+      assignedToId: "U-003",
+      category: "Access",
+      priority: "Critical",
+      impact: "High",
+      urgency: "High",
+      channel: "Email",
+      status: "Open",
+      createdAt: "2026-06-25 08:40",
+      comments: [],
+      history: [historyItem("2026-06-25 08:40", "U-005", "Created ticket"), historyItem("2026-06-25 08:45", "U-003", "Routed to Applications")],
+    }),
+    makeTicket({
+      id: "TK-1003",
+      title: "Conference room display not connecting",
+      description: "HDMI and wireless display are both failing in Boardroom A.",
+      requesterId: "U-006",
+      team: "Facilities",
+      assignedToId: null,
+      category: "Facilities",
+      priority: "Medium",
+      impact: "Medium",
+      urgency: "Medium",
+      channel: "Walk-in",
+      status: "Waiting for User",
+      createdAt: "2026-06-25 15:05",
+      comments: [{ authorId: "U-002", body: "Awaiting room availability for inspection.", internal: false, at: "2026-06-25 16:20" }],
+      history: [historyItem("2026-06-25 15:05", "U-006", "Created ticket"), historyItem("2026-06-25 16:20", "U-002", "Status changed to Waiting for User")],
+    }),
+    makeTicket({
+      id: "TK-1004",
+      title: "New staff software setup",
+      description: "Install accounting, VPN, and email profile for new Applications hire.",
+      requesterId: "U-004",
+      team: "Applications",
+      assignedToId: "U-002",
+      category: "Software",
+      priority: "Low",
+      impact: "Low",
+      urgency: "Low",
+      channel: "Portal",
+      status: "Resolved",
+      createdAt: "2026-06-23 11:30",
+      treatedAt: "2026-06-24 12:15",
+      comments: [{ authorId: "U-002", body: "Setup completed and verified.", internal: false, at: "2026-06-24 12:15" }],
+      history: [historyItem("2026-06-23 11:30", "U-004", "Created ticket"), historyItem("2026-06-24 12:15", "U-002", "Resolved ticket")],
+    }),
+  ],
+  assets: [
+    makeAsset({
+      id: "AS-1001",
+      device: "Laptop",
+      brandModel: "Dell Latitude 5420",
+      serialNumber: "DL5420-BB-001",
+      os: "Windows 11 Pro",
+      status: "assigned",
+      condition: "good",
+      remark: "Assigned to Applications team lead.",
+      currentUser: "Mina Yusuf",
+      assignedDate: "2026-06-10",
+      returnedDate: "",
+      history: [assetHistoryItem("2026-06-10", "Mina Yusuf", "Assigned to Mina Yusuf")],
+    }),
+    makeAsset({
+      id: "AS-1002",
+      device: "Laptop",
+      brandModel: "HP EliteBook 840",
+      serialNumber: "HP840-BB-014",
+      os: "Windows 10 Pro",
+      status: "unassigned",
+      condition: "fair",
+      remark: "Battery replacement recommended before reassignment.",
+      currentUser: "",
+      assignedDate: "",
+      returnedDate: "2026-06-20",
+      history: [assetHistoryItem("2026-06-20", "Store", "Returned to store")],
+    }),
+    makeAsset({
+      id: "AS-1003",
+      device: "Mobile Phone",
+      brandModel: "Samsung Galaxy A54",
+      serialNumber: "SAMA54-BB-021",
+      os: "Android 14",
+      status: "assigned",
+      condition: "good",
+      remark: "Sales support line.",
+      currentUser: "Tara James",
+      assignedDate: "2026-06-12",
+      returnedDate: "",
+      history: [assetHistoryItem("2026-06-12", "Tara James", "Assigned to Tara James")],
+    }),
+    makeAsset({
+      id: "AS-1004",
+      device: "POS",
+      brandModel: "PAX A920",
+      serialNumber: "PAX920-BB-008",
+      os: "Android",
+      status: "unassigned",
+      condition: "faulty",
+      remark: "Screen flickers during startup.",
+      currentUser: "",
+      assignedDate: "",
+      returnedDate: "",
+      history: [assetHistoryItem("2026-06-22", "Support Store", "Marked faulty")],
+    }),
+  ],
+  articles: [
+    {
+      title: "How to connect a device to the internet",
+      category: "Network",
+      visibility: "All employees",
+      content: "Use this guide when your laptop, phone, or POS device is not connected to the internet.\n\n1. Confirm Wi-Fi is turned on.\n\n2. Select the approved office Wi-Fi network.\n\n3. Enter the current office Wi-Fi password carefully.\n\n4. If it says connected but there is no internet, turn Wi-Fi off and on again.\n\n5. Restart the device if the connection still does not work.\n\n6. Raise a ticket only if the device still cannot connect after these steps, and include the device name and the Wi-Fi network you tried.",
+    },
+    {
+      title: "How to restart a system safely",
+      category: "Hardware",
+      visibility: "All employees",
+      content: "Use this guide when your system is slow, frozen, or not responding properly.\n\n1. Save any open work if the system still responds.\n\n2. Close applications you are not using.\n\n3. Click Start, then Power, then Restart.\n\n4. Wait for the device to fully shut down and come back on.\n\n5. Sign in again and reopen the application you were using.\n\n6. If the same issue returns immediately, raise a ticket and describe what you were doing before the issue started.",
+    },
+    {
+      title: "Basic printer troubleshooting",
+      category: "Hardware",
+      visibility: "All employees",
+      content: "Use this guide before raising a printer ticket.\n\n1. Confirm the printer is powered on.\n\n2. Check that paper is loaded correctly.\n\n3. Check that there is no paper jam.\n\n4. Confirm your document is being sent to the correct printer.\n\n5. Restart the printer if it is not responding.\n\n6. If the issue continues, raise a ticket with the printer location, error message, and whether other users are affected.",
+    },
+  ],
+  activityLogs: [
+    activityItem("2026-06-24 09:10", "U-004", "ticket_created", "Created TK-1001"),
+    activityItem("2026-06-24 10:05", "U-002", "ticket_updated", "Moved TK-1001 to In Progress"),
+    activityItem("2026-06-25 08:40", "U-005", "ticket_created", "Created TK-1002"),
+    activityItem("2026-06-25 16:20", "U-002", "ticket_updated", "Moved TK-1003 to Waiting for User"),
+  ],
+};
+
+let state = loadState();
+let clockTimer = null;
+let syncTimer = null;
+let backendAvailable = location.protocol.startsWith("http");
+let backendVersion = null;
+let applyingRemoteState = false;
+let lastNotificationCount = 0;
+let notificationsInitialized = false;
+let audioContext = null;
+
+function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
+  return { id, username, password, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
+}
+
+function makeTicket(ticket) {
+  return {
+    ...ticket,
+    dueAt: addHours(ticket.createdAt, TREATMENT_HOURS),
+    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(ticket.status) ? ticket.dueAt : ""),
+  };
+}
+
+function makeAsset(asset) {
+  return {
+    id: asset.id,
+    device: asset.device || "",
+    brandModel: asset.brandModel || "",
+    serialNumber: asset.serialNumber || "",
+    os: asset.os || "",
+    status: (asset.status || "unassigned").toLowerCase(),
+    condition: (asset.condition || "good").toLowerCase(),
+    remark: asset.remark || "",
+    currentUser: asset.currentUser || "",
+    assignedDate: asset.assignedDate || "",
+    returnedDate: asset.returnedDate || "",
+    archived: asset.archived === true,
+    history: asset.history?.length ? asset.history : [],
+  };
+}
+
+function historyItem(at, actorId, action) {
+  return { at, actorId, action };
+}
+
+function assetHistoryItem(at, user, action) {
+  return { at, user, action };
+}
+
+function activityItem(at, actorId, action, details) {
+  return { id: `LOG-${Math.random().toString(36).slice(2, 9)}`, at, actorId, action, details };
+}
+
+function loadState() {
+  const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+  return saved ? normalizeState(JSON.parse(saved)) : structuredClone(defaultState);
+}
+
+function normalizeState(savedState) {
+  const base = structuredClone(defaultState);
+  const savedPeople = (savedState.people?.length ? savedState.people : base.people).map(normalizePerson);
+  const people = [
+    ...savedPeople,
+    ...base.people.filter((defaultPerson) => !savedPeople.some((person) => person.id === defaultPerson.id)),
+  ];
+  const tickets = (savedState.tickets?.length ? savedState.tickets : base.tickets).map((ticket) => normalizeTicket(ticket, people));
+  const assets = (savedState.assets?.length ? savedState.assets : base.assets).map(normalizeAsset);
+  return {
+    ...base,
+    ...savedState,
+    lookups: { ...base.lookups, ...(savedState.lookups || {}) },
+    notificationSettings: { ...base.notificationSettings, ...(savedState.notificationSettings || {}) },
+    timeSettings: { ...base.timeSettings, ...(savedState.timeSettings || {}) },
+    activityLogFilters: { ...base.activityLogFilters, ...(savedState.activityLogFilters || {}) },
+    assetCounterConfig: savedState.assetCounterConfig?.length ? savedState.assetCounterConfig : base.assetCounterConfig,
+    people,
+    tickets,
+    assets,
+    activityLogs: savedState.activityLogs?.length ? savedState.activityLogs : base.activityLogs,
+  };
+}
+
+function normalizePerson(person) {
+  const parts = (person.name || "").split(" ");
+  return {
+    ...person,
+    firstName: person.firstName || parts[0] || "",
+    lastName: person.lastName || parts.slice(1).join(" ") || "",
+    department: person.department || person.team || "",
+    active: person.active !== false,
+    archived: person.archived === true,
+  };
+}
+
+function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
+  const createdAt = ticket.createdAt || nowText();
+  const requesterId = ticket.requesterId || personByNameFromList(ticket.requester, peopleForLookup)?.id || "U-004";
+  const assignedToId = ticket.assignedToId || personByNameFromList(ticket.assignedTo, peopleForLookup)?.id || null;
+  const history = (ticket.history || []).map((entry) =>
+    typeof entry === "string" ? historyItem(ticket.createdAt || nowText(), assignedToId || requesterId, entry) : entry,
+  );
+  return {
+    ...ticket,
+    requesterId,
+    assignedToId,
+    createdAt,
+    dueAt: addHours(createdAt, TREATMENT_HOURS),
+    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(ticket.status) ? ticket.updatedAt || ticket.dueAt : ""),
+    history,
+    comments: ticket.comments || [],
+  };
+}
+
+function normalizeAsset(asset) {
+  return makeAsset({
+    ...asset,
+    brandModel: asset.brandModel || asset["brand/model"] || asset.brand || asset.model || "",
+    serialNumber: asset.serialNumber || asset.serial || asset["serial number"] || "",
+    currentUser: asset.currentUser || asset.user || asset["current user"] || "",
+    assignedDate: asset.assignedDate || asset["assigned date"] || "",
+    returnedDate: asset.returnedDate || asset["returned date"] || asset["date returned"] || "",
+    history: (asset.history || asset.assetUserHistory || asset["asset user history"] || []).map((entry) =>
+      typeof entry === "string" ? assetHistoryItem(nowText(), asset.currentUser || "", entry) : entry,
+    ),
+  });
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (backendAvailable && !applyingRemoteState) pushStateToBackend();
+}
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function currentUser() {
+  const userId = sessionStorage.getItem(SESSION_KEY);
+  return state.people.find((person) => person.id === userId && person.active && !person.archived) || null;
+}
+
+function currentRole() {
+  return currentUser()?.role || "user";
+}
+
+function canManage() {
+  return ["super_admin", "admin"].includes(currentRole());
+}
+
+function canEditUser(person) {
+  if (!canManage()) return false;
+  if (currentRole() === "admin" && person.role === "super_admin") return false;
+  return true;
+}
+
+function canArchiveOrDeleteUser(person) {
+  if (!canEditUser(person)) return false;
+  return person.id !== currentUser()?.id;
+}
+
+function canWorkTickets() {
+  return ["super_admin", "admin", "team_lead"].includes(currentRole());
+}
+
+function teamMemberIdsForLead(leadId) {
+  return state.people
+    .filter((person) => person.active && !person.archived && person.leadId === leadId && person.role === "user")
+    .map((person) => person.id);
+}
+
+function visiblePeople() {
+  const user = currentUser();
+  if (!user) return [];
+  if (canManage()) return state.people;
+  if (user.role === "team_lead") return state.people.filter((person) => person.active && !person.archived && person.leadId === user.id && person.role === "user");
+  return [user];
+}
+
+function visibleActivityLogs() {
+  const user = currentUser();
+  if (!user) return [];
+  if (user.role === "super_admin") return state.activityLogs;
+  if (user.role === "admin") return state.activityLogs.filter((log) => personById(log.actorId)?.role !== "super_admin");
+  if (user.role === "team_lead") {
+    const ids = [user.id, ...visiblePeople().map((person) => person.id)];
+    return state.activityLogs.filter((log) => ids.includes(log.actorId));
+  }
+  return state.activityLogs.filter((log) => log.actorId === user.id);
+}
+
+function filteredActivityLogs(logs = visibleActivityLogs()) {
+  const filters = state.activityLogFilters || defaultState.activityLogFilters;
+  const search = filters.search.trim().toLowerCase();
+  const dateFrom = parseActivityDate(filters.dateFrom);
+  const dateTo = parseActivityDate(filters.dateTo);
+  return logs.filter((log) => {
+    const actorName = personName(log.actorId);
+    const searchable = [log.id, log.at, formatActionName(log.action), log.action, log.details, actorName].join(" ").toLowerCase();
+    const logTime = parseActivityDate(log.at);
+    const statusText = `${log.action} ${log.details}`.toLowerCase();
+    if (search && !searchable.includes(search)) return false;
+    if (filters.status !== "all" && !statusText.includes(filters.status.toLowerCase())) return false;
+    if (filters.activity !== "all" && log.action !== filters.activity) return false;
+    if (filters.user !== "all" && log.actorId !== filters.user) return false;
+    if (dateFrom && (!logTime || logTime < dateFrom)) return false;
+    if (dateTo && (!logTime || logTime > dateTo)) return false;
+    return true;
+  });
+}
+
+function parseActivityDate(value) {
+  if (!value) return null;
+  const parsed = new Date(String(value).replace(" ", "T"));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function visibleTickets() {
+  let tickets = scopedTickets();
+  if (state.ticketFilter !== "all") {
+    tickets = tickets.filter((ticket) => ticket.status.toLowerCase().replaceAll(" ", "_") === state.ticketFilter);
+  }
+  const term = byId("ticketSearch")?.value?.trim().toLowerCase();
+  if (term) {
+    tickets = tickets.filter((ticket) => {
+      const requester = personName(ticket.requesterId);
+      const assigned = personName(ticket.assignedToId, "Unassigned");
+      return `${Object.values(ticket).join(" ")} ${requester} ${assigned}`.toLowerCase().includes(term);
+    });
+  }
+  return tickets;
+}
+
+function scopedTickets() {
+  const user = currentUser();
+  if (!user) return [];
+  let tickets = [...state.tickets];
+  if (user.role === "user") tickets = tickets.filter((ticket) => ticket.requesterId === user.id);
+  if (user.role === "team_lead") {
+    const memberIds = teamMemberIdsForLead(user.id);
+    tickets = tickets.filter((ticket) => memberIds.includes(ticket.requesterId) || ticket.assignedToId === user.id);
+  }
+  return tickets;
+}
+
+function init() {
+  bindEvents();
+  renderDemoUsers();
+  const remembered = localStorage.getItem(REMEMBER_KEY);
+  if (remembered) {
+    byId("loginUsername").value = remembered;
+    byId("rememberMe").checked = true;
+  }
+  if (currentUser()) showApp();
+  else showLogin();
+  hydrateFromBackend();
+  startRealtimeSync();
+}
+
+async function hydrateFromBackend() {
+  if (!backendAvailable) return;
+  try {
+    const response = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Backend unavailable");
+    const payload = await response.json();
+    backendVersion = payload.version || null;
+    if (payload.state?.people?.length) {
+      applyRemoteState(payload.state);
+    } else {
+      await pushStateToBackend();
+    }
+  } catch (_error) {
+    backendAvailable = false;
+  }
+}
+
+function startRealtimeSync() {
+  if (!backendAvailable || syncTimer) return;
+  syncTimer = setInterval(fetchRealtimeUpdates, SYNC_INTERVAL_MS);
+}
+
+async function fetchRealtimeUpdates() {
+  if (!backendAvailable) return;
+  try {
+    const response = await fetch(`${API_BASE}/api/state?version=${encodeURIComponent(backendVersion || "")}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Backend unavailable");
+    const payload = await response.json();
+    if (payload.version && payload.version !== backendVersion && payload.state?.people?.length) {
+      backendVersion = payload.version;
+      applyRemoteState(payload.state);
+    }
+  } catch (_error) {
+    backendAvailable = false;
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = null;
+  }
+}
+
+async function pushStateToBackend() {
+  if (!backendAvailable) return;
+  try {
+    const response = await fetch(`${API_BASE}/api/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state }),
+    });
+    if (!response.ok) throw new Error("Save failed");
+    const payload = await response.json();
+    backendVersion = payload.version || backendVersion;
+  } catch (_error) {
+    backendAvailable = false;
+  }
+}
+
+function applyRemoteState(remoteState) {
+  const userId = currentUser()?.id || sessionStorage.getItem(SESSION_KEY);
+  applyingRemoteState = true;
+  state = normalizeState(remoteState);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  applyingRemoteState = false;
+    if (userId && state.people.some((person) => person.id === userId && person.active && !person.archived)) {
+    sessionStorage.setItem(SESSION_KEY, userId);
+    renderDemoUsers();
+    showApp();
+  } else {
+    sessionStorage.removeItem(SESSION_KEY);
+    renderDemoUsers();
+    showLogin();
+  }
+}
+
+function bindEvents() {
+  byId("loginButton").addEventListener("click", login);
+  byId("loginPassword").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") login();
+  });
+  byId("forgotPassword").addEventListener("click", () => notify("Please contact Super Admin or Admin to reset your password."));
+  byId("logoutButton").addEventListener("click", logout);
+  byId("newTicketTop").addEventListener("click", openTicketDialog);
+  byId("resetDemo").addEventListener("click", resetDemoData);
+  byId("ticketSearch").addEventListener("input", renderTickets);
+  byId("saveTicket").addEventListener("click", saveTicket);
+  byId("addAsset").addEventListener("click", openCreateAssetDialog);
+  byId("saveAsset").addEventListener("click", saveAsset);
+  byId("bulkUploadAssets").addEventListener("click", () => byId("assetUploadInput").click());
+  byId("assetUploadInput").addEventListener("change", importAssetRegister);
+  byId("downloadAssets").addEventListener("click", downloadAssetRegister);
+  byId("customizeAssetCounters").addEventListener("click", customizeAssetCounters);
+  byId("addLookup").addEventListener("click", openLookupDialog);
+  byId("saveLookup").addEventListener("click", saveLookup);
+  byId("addUser").addEventListener("click", openCreateUserDialog);
+  byId("saveUser").addEventListener("click", saveUserProfile);
+  byId("bulkUploadPeople").addEventListener("click", () => byId("peopleUploadInput").click());
+  byId("peopleUploadInput").addEventListener("change", importPeopleRegister);
+  byId("peopleViewMode").addEventListener("change", () => {
+    state.peopleViewMode = byId("peopleViewMode").value;
+    saveState();
+    renderPeople();
+  });
+  byId("closePeopleDetail").addEventListener("click", closePeopleDetailLayer);
+  byId("notificationBell").addEventListener("click", toggleNotifications);
+  document.addEventListener("click", closeNotificationsFromOutside);
+  document.addEventListener("click", closeAssetMenusFromOutside);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePeopleDetailLayer();
+  });
+  byId("addArticle").addEventListener("click", () => {
+    if (!canManage()) return notify("Only Super Admin and Admin can add FAQ articles.");
+    return notify("Knowledge article editor is ready for backend connection.");
+  });
+  byId("downloadLogs").addEventListener("click", downloadVisibleLogs);
+  [
+    ["activitySearch", "search", "input"],
+    ["activityStatusFilter", "status", "change"],
+    ["activityActionFilter", "activity", "change"],
+    ["activityUserFilter", "user", "change"],
+    ["activityDateFrom", "dateFrom", "change"],
+    ["activityDateTo", "dateTo", "change"],
+  ].forEach(([id, key, eventName]) => {
+    byId(id).addEventListener(eventName, () => {
+      state.activityLogFilters[key] = byId(id).value;
+      state.activeActivityLogId = null;
+      renderBackend();
+    });
+  });
+  byId("editHistory").addEventListener("click", editActiveHistory);
+  byId("downloadHistory").addEventListener("click", downloadActiveHistory);
+  byId("saveEmailSettings").addEventListener("click", saveEmailSettings);
+  byId("testEmailSetup").addEventListener("click", testEmailSetup);
+  byId("saveTimeSettings").addEventListener("click", saveTimeSettings);
+  byId("resetTimeSettings").addEventListener("click", resetTimeSettings);
+  byId("manualTimeEnabled").addEventListener("change", () => {
+    byId("manualDateTime").disabled = !canManage() || !byId("manualTimeEnabled").checked;
+  });
+  byId("playChim").addEventListener("click", playNotificationSound);
+  bindMinimizableDialogs();
+  document.querySelectorAll("[data-view-jump]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.viewJump)));
+}
+
+function bindMinimizableDialogs() {
+  document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) minimizeDialog(dialog);
+    });
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      minimizeDialog(dialog);
+    });
+    dialog.querySelectorAll("[value='cancel']").forEach((button) => {
+      button.addEventListener("click", () => clearDialogDraft(dialog));
+    });
+  });
+}
+
+function minimizeDialog(dialog) {
+  dialog.dataset.minimized = "true";
+  dialog.close("minimized");
+}
+
+function clearDialogDraft(dialog) {
+  delete dialog.dataset.minimized;
+  delete dialog.dataset.context;
+}
+
+function showDialog(dialogId, context = "") {
+  const dialog = byId(dialogId);
+  if (context) dialog.dataset.context = context;
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderDemoUsers() {
+  byId("demoUsers").innerHTML = state.people
+    .filter((person) => person.active && !person.archived)
+    .map((person) => `<button type="button" data-demo-user="${person.username}">${fullName(person)} - ${roles[person.role].label}</button>`)
+    .join("");
+  byId("demoUsers").querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const person = state.people.find((item) => item.username === button.dataset.demoUser);
+      byId("loginUsername").value = person.username;
+      byId("loginPassword").value = person.password;
+    });
+  });
+}
+
+function login() {
+  const username = byId("loginUsername").value.trim().toLowerCase();
+  const password = byId("loginPassword").value;
+  const user = state.people.find((person) => person.username === username && person.password === password && person.active && !person.archived);
+  if (!user) {
+    byId("loginError").textContent = "Invalid username or password.";
+    return;
+  }
+  if (byId("rememberMe").checked) localStorage.setItem(REMEMBER_KEY, username);
+  else localStorage.removeItem(REMEMBER_KEY);
+  sessionStorage.setItem(SESSION_KEY, user.id);
+  logActivity(user.id, "login", `${fullName(user)} signed in`, false);
+  state.activeView = "dashboard";
+  state.ticketFilter = "all";
+  saveState();
+  byId("loginError").textContent = "";
+  showApp();
+}
+
+function logout() {
+  const user = currentUser();
+  if (user) logActivity(user.id, "logout", `${fullName(user)} signed out`);
+  sessionStorage.removeItem(SESSION_KEY);
+  byId("loginPassword").value = "";
+  showLogin();
+}
+
+function showLogin() {
+  stopClock();
+  notificationsInitialized = false;
+  lastNotificationCount = 0;
+  byId("loginScreen").classList.remove("is-hidden");
+  byId("appShell").classList.add("is-hidden");
+}
+
+function showApp() {
+  byId("loginScreen").classList.add("is-hidden");
+  byId("appShell").classList.remove("is-hidden");
+  const user = currentUser();
+  byId("signedInName").textContent = fullName(user);
+  byId("signedInRole").textContent = `${roles[user.role].label} | ${user.department}`;
+  if (!roles[user.role].views.includes(state.activeView)) state.activeView = "dashboard";
+  startClock();
+  renderNav();
+  renderCurrentView();
+}
+
+function resetDemoData() {
+  const userId = currentUser()?.id || null;
+  state = structuredClone(defaultState);
+  saveState();
+  if (userId && state.people.some((person) => person.id === userId && person.active && !person.archived)) sessionStorage.setItem(SESSION_KEY, userId);
+  renderDemoUsers();
+  showApp();
+}
+
+function renderNav() {
+  const user = currentUser();
+  if (!user) return;
+  byId("nav").innerHTML = roles[user.role].views
+    .map((view) => `<button type="button" class="${state.activeView === view ? "active" : ""}" data-view="${view}">${viewLabels[view]}</button>`)
+    .join("");
+  byId("nav").querySelectorAll("button").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
+}
+
+function switchView(view) {
+  const user = currentUser();
+  if (!roles[user.role].views.includes(view)) return;
+  state.activeView = view;
+  saveState();
+  renderNav();
+  renderCurrentView();
+}
+
+function renderCurrentView() {
+  document.querySelectorAll(".view").forEach((view) => view.classList.remove("active-view"));
+  byId(`view-${state.activeView}`).classList.add("active-view");
+  byId("pageTitle").textContent = viewLabels[state.activeView];
+  byId("eyebrow").textContent = roles[currentRole()].label;
+  byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
+  byId("resetDemo").hidden = !canManage();
+  renderClock();
+  renderDashboard();
+  renderTickets();
+  renderAssets();
+  renderPeople();
+  renderKnowledge();
+  renderSettings();
+  renderBackend();
+  renderNotifications();
+}
+
+function renderClock() {
+  const now = appNow();
+  const timeZone = state.timeSettings?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone });
+  const date = now.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone });
+  const markup = `<strong>${time}</strong><span>${date} | ${timeZone}</span>`;
+  byId("dashboardClock").innerHTML = markup;
+  byId("backendClock").innerHTML = markup;
+}
+
+function notificationItems() {
+  return scopedTickets()
+    .filter((ticket) => !isTreated(ticket))
+    .sort((a, b) => {
+      if (isLate(a) !== isLate(b)) return isLate(a) ? -1 : 1;
+      return new Date(a.dueAt.replace(" ", "T")) - new Date(b.dueAt.replace(" ", "T"));
+    })
+    .map((ticket) => ({
+      id: ticket.id,
+      title: `${isLate(ticket) ? "Late" : "Unattended"}: ${ticket.title}`,
+      meta: `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`,
+    }));
+}
+
+function renderNotifications() {
+  const items = notificationItems();
+  const count = byId("notificationCount");
+  const dropdown = byId("notificationDropdown");
+  if (currentUser() && notificationsInitialized && items.length > lastNotificationCount) playNotificationSound();
+  notificationsInitialized = true;
+  lastNotificationCount = items.length;
+  count.textContent = items.length > 99 ? "99+" : String(items.length);
+  count.classList.toggle("is-hidden", items.length === 0);
+  dropdown.innerHTML = items.length
+    ? `<div class="notification-heading"><strong>Notifications</strong><span>${items.length} unattended</span></div>
+      <div class="notification-list">
+        ${items
+          .map(
+            (item) => `<button type="button" class="notification-item" data-notification-ticket="${item.id}" role="menuitem">
+              <strong>${item.title}</strong>
+              <span>${item.meta}</span>
+            </button>`,
+          )
+          .join("")}
+      </div>`
+    : `<div class="notification-heading"><strong>Notifications</strong><span>All clear</span></div>
+      <div class="notification-empty">No unattended tickets in your scope.</div>`;
+  dropdown.querySelectorAll("[data-notification-ticket]").forEach((button) => {
+    button.addEventListener("click", () => {
+      closeNotifications();
+      openTicketFromQueue(button.dataset.notificationTicket);
+    });
+  });
+}
+
+function toggleNotifications(event) {
+  event.stopPropagation();
+  const dropdown = byId("notificationDropdown");
+  const isOpen = !dropdown.classList.contains("is-hidden");
+  dropdown.classList.toggle("is-hidden", isOpen);
+  byId("notificationBell").setAttribute("aria-expanded", String(!isOpen));
+}
+
+function closeNotifications() {
+  byId("notificationDropdown").classList.add("is-hidden");
+  byId("notificationBell").setAttribute("aria-expanded", "false");
+}
+
+function closeNotificationsFromOutside(event) {
+  if (event.target.closest(".notification-wrap")) return;
+  closeNotifications();
+}
+
+function startClock() {
+  stopClock();
+  renderClock();
+  clockTimer = setInterval(() => {
+    renderClock();
+    renderTickets();
+    renderDashboard();
+    renderBackend();
+    renderNotifications();
+  }, 1000);
+}
+
+function stopClock() {
+  if (clockTimer) clearInterval(clockTimer);
+  clockTimer = null;
+}
+
+function renderDashboard() {
+  const tickets = visibleTickets();
+  const late = tickets.filter(isLate).length;
+  const metrics = [
+    ["Open Tickets", tickets.filter((ticket) => !isTreated(ticket)).length, "var(--primary)"],
+    ["Late Tickets", late, "var(--red)"],
+    ["Assigned", tickets.filter((ticket) => ticket.assignedToId).length, "var(--teal)"],
+    ["Treated", tickets.filter(isTreated).length, "var(--green)"],
+  ];
+  byId("metricGrid").innerHTML = metrics
+    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
+    .join("");
+  byId("workQueue").innerHTML = tickets.slice(0, 5).map(renderQueueItem).join("") || emptyState("No visible tickets.");
+  byId("workQueue").querySelectorAll("[data-queue-ticket]").forEach((item) => {
+    item.addEventListener("click", () => openTicketFromQueue(item.dataset.queueTicket));
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openTicketFromQueue(item.dataset.queueTicket);
+      }
+    });
+  });
+  byId("activityFeed").innerHTML =
+    visibleActivityLogs()
+      .slice(-6)
+      .reverse()
+      .map(renderActivityLogItem)
+      .join("") || emptyState("No activity in your scope.");
+  byId("slaHealth").textContent = late ? `${late} late` : "Healthy";
+}
+
+function renderQueueItem(ticket) {
+  return `<article class="queue-item" data-queue-ticket="${ticket.id}" tabindex="0" role="button" data-tooltip="Open ${ticket.id} in the ticket detail view.">
+    <div><strong>${ticket.title}</strong><div class="meta">${ticket.id} | ${ticket.team} | ${personName(ticket.requesterId)}</div></div>
+    <span class="countdown-pill ${isLate(ticket) ? "late-flag" : ""}">${countdownLabel(ticket)}</span>
+  </article>`;
+}
+
+function openTicketFromQueue(ticketId) {
+  state.activeTicketId = ticketId;
+  state.ticketFilter = "all";
+  if (byId("ticketSearch")) byId("ticketSearch").value = "";
+  switchView("tickets");
+}
+
+function renderTickets() {
+  if (document.activeElement?.id === "ticketAssignee") return;
+  renderFilters();
+  const tickets = visibleTickets();
+  const tbody = byId("ticketRows");
+  tbody.innerHTML = tickets
+    .map(
+      (ticket) => `<tr class="${state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${ticket.id}">
+        <td><strong>${ticket.id}</strong><div class="meta">${ticket.title}</div></td>
+        <td>${personName(ticket.requesterId)}</td>
+        <td>${ticket.category}</td>
+        <td><span class="priority ${priorityClass(ticket.priority)}">${ticket.priority}</span></td>
+        <td>${personName(ticket.assignedToId, "Unassigned")}</td>
+        <td><span class="sla ${isLate(ticket) ? "sla-late" : ""}">${countdownLabel(ticket)}</span></td>
+        <td>${ticket.status}${isLate(ticket) ? " | Late" : ""}</td>
+      </tr>`,
+    )
+    .join("");
+  tbody.querySelectorAll("tr").forEach((row) => {
+    row.addEventListener("click", () => {
+      state.activeTicketId = row.dataset.ticket;
+      saveState();
+      renderTickets();
+    });
+  });
+  if (!tickets.some((ticket) => ticket.id === state.activeTicketId) && tickets[0]) state.activeTicketId = tickets[0].id;
+  renderTicketDetail();
+}
+
+function renderFilters() {
+  const filters = ["all", ...state.lookups.status.map((item) => item.toLowerCase().replaceAll(" ", "_"))];
+  byId("ticketFilters").innerHTML = filters
+    .map((filter) => `<button type="button" class="${state.ticketFilter === filter ? "active" : ""}" data-filter="${filter}">${filter.replaceAll("_", " ")}</button>`)
+    .join("");
+  byId("ticketFilters").querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.ticketFilter = button.dataset.filter;
+      saveState();
+      renderTickets();
+    });
+  });
+}
+
+function renderTicketDetail() {
+  const ticket = visibleTickets().find((item) => item.id === state.activeTicketId);
+  if (!ticket) {
+    byId("ticketDetail").innerHTML = emptyState("Select a ticket to view details.");
+    return;
+  }
+  const assignmentControls = canAssignTicket(ticket)
+    ? `<div class="detail-actions">
+        <label class="assignment-control" data-tooltip="${assignmentTooltip()}">Assign ticket<select id="ticketAssignee">${assigneeOptions(ticket)}</select></label>
+        <button class="secondary-action compact-assignment-action" type="button" data-assign-user data-tooltip="Confirm this ticket assignment.">Assign</button>
+      </div>`
+    : "";
+  const allowedStatuses = editableStatusesForTicket(ticket);
+  const supportControls = allowedStatuses.length || canAssignTicketToSelf(ticket)
+    ? `<div class="detail-actions">
+        ${allowedStatuses.map((status) => `<button class="secondary-action" type="button" data-status="${status}" data-tooltip="Set this ticket status to ${status}.">${status}</button>`).join("")}
+        ${canAssignTicketToSelf(ticket) ? `<button class="quiet-action" type="button" data-assign data-tooltip="Assign this ticket to yourself.">Assign to me</button>` : ""}
+      </div>`
+    : "";
+  const commentButton = canCommentOnTicket(ticket)
+    ? `<button class="secondary-action" type="button" data-comment data-tooltip="Add a comment to this ticket.">Add Comment</button>`
+    : "";
+  byId("ticketDetail").innerHTML = `<div class="detail-stack">
+    <div>
+      <span class="status-pill">${ticket.id}</span>
+      <h2>${ticket.title}</h2>
+      <p>${ticket.description}</p>
+      <span class="countdown-pill ${isLate(ticket) ? "late-flag" : ""}">${countdownLabel(ticket)}</span>
+    </div>
+    <div class="detail-section">
+      <p><strong>Requester:</strong> ${personName(ticket.requesterId)}</p>
+      <p><strong>Team:</strong> ${ticket.team} | <strong>Assigned:</strong> ${personName(ticket.assignedToId, "Unassigned")}</p>
+      <p><strong>Created:</strong> ${ticket.createdAt} | <strong>24-hour deadline:</strong> ${ticket.dueAt}</p>
+      <p><strong>Category:</strong> ${ticket.category} | <strong>Channel:</strong> ${ticket.channel}</p>
+      <p><strong>Impact:</strong> ${ticket.impact} | <strong>Urgency:</strong> ${ticket.urgency}</p>
+    </div>
+    ${supportControls}
+    ${assignmentControls}
+    <div class="detail-section">
+      <h2>Comments</h2>
+      ${
+        ticket.comments
+          .map((comment) => `<p><strong>${personName(comment.authorId)}</strong>: ${comment.body}<br><span class="meta">${comment.at}${comment.internal ? " | internal" : ""}</span></p>`)
+          .join("") || "<p class='meta'>No comments yet.</p>"
+      }
+      ${commentButton || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
+    </div>
+    <div class="detail-section">
+      <div class="panel-heading">
+        <h2>History</h2>
+        <button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button>
+      </div>
+      ${ticket.history.slice(-4).map((item) => `<p class="meta">${item.at} | ${personName(item.actorId)} | ${item.action}</p>`).join("")}
+    </div>
+  </div>`;
+  byId("ticketDetail").querySelectorAll("[data-status]").forEach((button) => {
+    button.addEventListener("click", () => updateTicketStatus(ticket.id, button.dataset.status));
+  });
+  byId("ticketDetail").querySelector("[data-assign]")?.addEventListener("click", () => assignTicket(ticket.id));
+  byId("ticketDetail").querySelector("[data-assign-user]")?.addEventListener("click", () => assignTicketToUser(ticket.id));
+  byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id));
+  byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
+}
+
+function updateTicketStatus(ticketId, status) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!editableStatusesForTicket(ticket).includes(status)) return notify("You cannot set this status for this ticket.");
+  ticket.status = status;
+  if (["Resolved", "Closed"].includes(status) && !ticket.treatedAt) ticket.treatedAt = nowText();
+  addTicketHistory(ticket, `Status changed to ${status}`);
+  logActivity(currentUser().id, "ticket_updated", `${ticket.id} status changed to ${status}`);
+  saveState();
+  renderCurrentView();
+}
+
+function assignTicket(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canAssignTicketToSelf(ticket)) return notify("You cannot assign this ticket to yourself.");
+  ticket.assignedToId = currentUser().id;
+  addTicketHistory(ticket, `Assigned to ${currentUser().firstName} ${currentUser().lastName}`);
+  logActivity(currentUser().id, "ticket_assigned", `${ticket.id} assigned to ${fullName(currentUser())}`);
+  saveState();
+  renderCurrentView();
+}
+
+function canAssignTicket(ticket) {
+  if (!ticket) return false;
+  if (["super_admin", "admin"].includes(currentRole())) return true;
+  return currentRole() === "team_lead" && ticket.assignedToId === currentUser().id;
+}
+
+function canAssignTicketToSelf(ticket) {
+  if (!ticket) return false;
+  return ["super_admin", "admin"].includes(currentRole()) && ticket.assignedToId !== currentUser().id;
+}
+
+function assignablePeopleForTicket(ticket) {
+  const role = currentRole();
+  if (["super_admin", "admin"].includes(role)) {
+    return state.people.filter((person) => person.active && !person.archived && ["admin", "team_lead"].includes(person.role));
+  }
+  if (role === "team_lead" && ticket.assignedToId === currentUser().id) {
+    return state.people.filter((person) => person.active && !person.archived && person.role === "admin");
+  }
+  return [];
+}
+
+function assigneeOptions(ticket) {
+  const people = assignablePeopleForTicket(ticket);
+  if (!people.length) return `<option value="">No eligible assignee available</option>`;
+  return people.map((person) => `<option value="${person.id}" ${ticket.assignedToId === person.id ? "selected" : ""}>${roles[person.role].label} - ${fullName(person)}</option>`).join("");
+}
+
+function assignmentTooltip() {
+  return currentRole() === "team_lead" ? "Assign this ticket back to an Admin." : "Assign this ticket to an Admin or Team Lead.";
+}
+
+function assignTicketToUser(ticketId) {
+  const assigneeId = byId("ticketAssignee")?.value;
+  const assignee = personById(assigneeId);
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!assignee || !assignablePeopleForTicket(ticket).some((person) => person.id === assignee.id)) return;
+  ticket.assignedToId = assignee.id;
+  addTicketHistory(ticket, `Assigned to ${roles[assignee.role].label} ${fullName(assignee)}`);
+  logActivity(currentUser().id, "ticket_assigned", `${ticket.id} assigned to ${roles[assignee.role].label} ${fullName(assignee)}`);
+  saveState();
+  renderCurrentView();
+}
+
+function addComment(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canCommentOnTicket(ticket)) return notify("You cannot comment on this ticket.");
+  const body = prompt("Add a comment for this ticket");
+  if (!body) return;
+  ticket.comments.push({ authorId: currentUser().id, body, internal: canWorkTickets(), at: nowText() });
+  addTicketHistory(ticket, `Comment added by ${fullName(currentUser())}`);
+  logActivity(currentUser().id, "ticket_commented", `Commented on ${ticket.id}`);
+  saveState();
+  renderCurrentView();
+}
+
+function editableStatusesForTicket(ticket) {
+  if (!ticket) return [];
+  if (["super_admin", "admin"].includes(currentRole())) return state.lookups.status;
+  if (currentRole() === "team_lead" && ticket.assignedToId === currentUser().id) return ["Resolved", "Closed"];
+  return [];
+}
+
+function canCommentOnTicket(ticket) {
+  if (!ticket) return false;
+  if (["super_admin", "admin"].includes(currentRole())) return true;
+  if (currentRole() === "team_lead") return teamMemberIdsForLead(currentUser().id).includes(ticket.requesterId);
+  return ticket.requesterId === currentUser().id;
+}
+
+function renderAssets() {
+  if (!canManage()) return;
+  renderAssetCounters();
+  byId("assetRows").innerHTML =
+    state.assets
+      .map(
+        (asset) => `<tr class="${asset.archived ? "archived-asset-row" : ""}">
+          <td><strong>${asset.device}</strong></td>
+          <td>${asset.brandModel}</td>
+          <td>${asset.serialNumber}</td>
+          <td>${asset.os}</td>
+          <td><span class="status-pill">${titleCase(asset.status)}</span></td>
+          <td><span class="condition-pill condition-${asset.condition}">${titleCase(asset.condition)}</span></td>
+          <td>${asset.remark || "-"}</td>
+          <td>${asset.currentUser || "-"}</td>
+          <td>${asset.assignedDate || "-"}</td>
+          <td>${asset.returnedDate || "-"}</td>
+          <td>
+            <details class="row-action-menu">
+              <summary aria-label="Asset actions" data-tooltip="Open asset actions.">&#8942;</summary>
+              <div class="row-action-list">
+                <button type="button" data-asset-action="edit" data-asset-id="${asset.id}">Edit</button>
+                <button type="button" data-asset-action="archive" data-asset-id="${asset.id}" ${asset.archived ? "disabled" : ""}>Archive</button>
+                <button type="button" data-asset-action="download-history" data-asset-id="${asset.id}">Download History</button>
+                <button type="button" data-asset-action="delete" data-asset-id="${asset.id}">Delete</button>
+              </div>
+            </details>
+          </td>
+          <td>${asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-"}</td>
+        </tr>`,
+      )
+      .join("") || `<tr><td colspan="12">${emptyState("No assets have been added.")}</td></tr>`;
+  byId("assetRows").querySelectorAll("[data-asset-action]").forEach((button) => {
+    button.addEventListener("click", () => handleAssetAction(button.dataset.assetAction, button.dataset.assetId));
+  });
+  byId("assetRows").querySelectorAll(".row-action-menu").forEach((menu) => {
+    menu.addEventListener("toggle", () => {
+      if (menu.open) closeOtherAssetMenus(menu);
+      updateAssetMenuState(menu.open ? menu : null);
+    });
+  });
+}
+
+function renderAssetCounters() {
+  const laptopAssets = state.assets.filter((asset) => isDeviceType(asset, "Laptop"));
+  const counters = [
+    ["Total Assets", state.assets.length, "var(--primary)"],
+    ["Total Laptops", laptopAssets.length, "var(--teal)"],
+    ["Assigned Laptops", laptopAssets.filter((asset) => asset.status === "assigned").length, "var(--green)"],
+    ["Unassigned Laptops", laptopAssets.filter((asset) => asset.status === "unassigned").length, "var(--amber)"],
+    ["Faulty Laptops", laptopAssets.filter((asset) => asset.condition === "faulty").length, "var(--red)"],
+    ["Fair Laptops", laptopAssets.filter((asset) => asset.condition === "fair").length, "var(--amber)"],
+    ["Missing Laptops", laptopAssets.filter((asset) => asset.condition === "missing").length, "var(--red)"],
+  ];
+  state.assetCounterConfig.forEach((deviceType) => {
+    if (deviceType.toLowerCase() === "laptop") return;
+    counters.push([`Total ${titleCase(deviceType)}`, state.assets.filter((asset) => isDeviceType(asset, deviceType)).length, "var(--primary-dark)"]);
+  });
+  byId("assetMetricGrid").innerHTML = counters
+    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
+    .join("");
+}
+
+function handleAssetAction(action, assetId) {
+  closeOtherAssetMenus();
+  if (action === "edit") return openEditAssetDialog(assetId);
+  if (action === "archive") return archiveAsset(assetId);
+  if (action === "download-history") return downloadAssetHistory(assetId);
+  if (action === "delete") return deleteAsset(assetId);
+}
+
+function closeOtherAssetMenus(activeMenu = null) {
+  document.querySelectorAll(".row-action-menu[open]").forEach((menu) => {
+    if (menu !== activeMenu) menu.removeAttribute("open");
+  });
+  updateAssetMenuState(activeMenu?.open ? activeMenu : null);
+}
+
+function closeAssetMenusFromOutside(event) {
+  if (!event.target.closest?.(".row-action-menu")) closeOtherAssetMenus();
+}
+
+function updateAssetMenuState(activeMenu = null) {
+  const wrap = byId("assetRows")?.closest(".asset-table-wrap");
+  const openMenu = activeMenu || document.querySelector(".row-action-menu[open]");
+  document.querySelectorAll(".row-action-menu.opens-upward").forEach((menu) => menu.classList.remove("opens-upward"));
+  if (openMenu) positionAssetActionMenu(openMenu);
+  wrap?.classList.toggle("menu-open", !!openMenu);
+  byId("assetRows")?.querySelectorAll("tr").forEach((row) => {
+    row.classList.toggle("action-menu-active", !!openMenu && row.contains(openMenu));
+  });
+}
+
+function positionAssetActionMenu(menu) {
+  const list = menu.querySelector(".row-action-list");
+  const summary = menu.querySelector("summary");
+  const wrap = menu.closest(".asset-table-wrap");
+  if (!list || !summary || !wrap) return;
+  const gap = 6;
+  const summaryRect = summary.getBoundingClientRect();
+  const wrapRect = wrap.getBoundingClientRect();
+  const availableBelow = Math.min(wrapRect.bottom, window.innerHeight) - summaryRect.bottom - gap;
+  menu.classList.toggle("opens-upward", list.offsetHeight > availableBelow);
+}
+
+function archiveAsset(assetId) {
+  if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
+  const asset = state.assets.find((item) => item.id === assetId);
+  if (!asset) return notify("Asset not found.");
+  asset.archived = true;
+  asset.history.push(assetHistoryItem(nowText(), currentUser().firstName || "Register", "Asset archived"));
+  logActivity(currentUser().id, "asset_archived", `Archived asset ${asset.serialNumber}`);
+  saveState();
+  renderCurrentView();
+}
+
+function deleteAsset(assetId) {
+  if (!canManage()) return notify("Only Super Admin and Admin can delete assets.");
+  const asset = state.assets.find((item) => item.id === assetId);
+  if (!asset) return notify("Asset not found.");
+  if (!confirm(`Delete asset ${asset.serialNumber} permanently?`)) return;
+  state.assets = state.assets.filter((item) => item.id !== assetId);
+  logActivity(currentUser().id, "asset_deleted", `Deleted asset ${asset.serialNumber}`);
+  saveState();
+  renderCurrentView();
+}
+
+function downloadAssetHistory(assetId) {
+  if (!canManage()) return notify("Only Super Admin and Admin can download asset history.");
+  const asset = state.assets.find((item) => item.id === assetId);
+  if (!asset) return notify("Asset not found.");
+  const lines = [
+    `${asset.serialNumber} - ${asset.device} ${asset.brandModel}`.trim(),
+    "",
+    ...asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`),
+  ];
+  downloadText(`${asset.serialNumber || asset.id}-asset-history.txt`, lines.join("\n"));
+  logActivity(currentUser().id, "asset_history_downloaded", `Downloaded history for asset ${asset.serialNumber}`);
+}
+
+function openCreateAssetDialog() {
+  state.editingAssetId = null;
+  openAssetDialog();
+}
+
+function openEditAssetDialog(assetId) {
+  state.editingAssetId = assetId;
+  openAssetDialog();
+}
+
+function openAssetDialog() {
+  if (!canManage()) return notify("Only Super Admin and Admin can edit the asset register.");
+  const dialog = byId("assetDialog");
+  const asset = state.assets.find((item) => item.id === state.editingAssetId) || null;
+  const context = asset ? `asset-${asset.id}` : "asset-new";
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("assetDialog", context);
+  clearDialogDraft(dialog);
+  byId("assetDialogTitle").textContent = asset ? `Edit ${asset.serialNumber}` : "Add Asset";
+  byId("assetDevice").value = asset?.device || "";
+  byId("assetBrandModel").value = asset?.brandModel || "";
+  byId("assetSerialNumber").value = asset?.serialNumber || "";
+  byId("assetOs").value = asset?.os || "";
+  byId("assetStatus").value = asset?.status || "unassigned";
+  byId("assetCondition").value = asset?.condition || "good";
+  byId("assetRemark").value = asset?.remark || "";
+  byId("assetCurrentUser").value = asset?.currentUser || "";
+  byId("assetAssignedDate").value = asset?.assignedDate || "";
+  byId("assetReturnedDate").value = asset?.returnedDate || "";
+  byId("assetHistory").value = asset?.history?.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("\n") || "";
+  showDialog("assetDialog", context);
+}
+
+function saveAsset() {
+  if (!canManage()) return notify("Only Super Admin and Admin can edit the asset register.");
+  const device = byId("assetDevice").value.trim();
+  const brandModel = byId("assetBrandModel").value.trim();
+  const serialNumber = byId("assetSerialNumber").value.trim();
+  if (!device || !brandModel || !serialNumber) return notify("Device, brand/model, and serial number are required.");
+  const duplicate = state.assets.find((asset) => asset.serialNumber.toLowerCase() === serialNumber.toLowerCase() && asset.id !== state.editingAssetId);
+  if (duplicate) return notify("That serial number already exists in the asset register.");
+  const existing = state.assets.find((asset) => asset.id === state.editingAssetId);
+  const currentUserValue = byId("assetCurrentUser").value.trim();
+  const assignedDateValue = byId("assetAssignedDate").value;
+  const returnedDateValue = byId("assetReturnedDate").value;
+  const history = parseAssetHistoryText(byId("assetHistory").value);
+  if (existing && (existing.currentUser !== currentUserValue || existing.assignedDate !== assignedDateValue)) {
+    history.push(assetHistoryItem(nowText(), currentUserValue || "Unassigned", currentUserValue ? `Assigned to ${currentUserValue}` : "Marked unassigned"));
+  }
+  if (existing && existing.returnedDate !== returnedDateValue && returnedDateValue) {
+    history.push(assetHistoryItem(nowText(), currentUserValue || "Store", `Returned on ${returnedDateValue}`));
+  }
+  const data = makeAsset({
+    id: existing?.id || `AS-${nextNumericId(state.assets.map((asset) => asset.id))}`,
+    device,
+    brandModel,
+    serialNumber,
+    os: byId("assetOs").value.trim(),
+    status: byId("assetStatus").value,
+    condition: byId("assetCondition").value,
+    remark: byId("assetRemark").value.trim(),
+    currentUser: currentUserValue,
+    assignedDate: assignedDateValue,
+    returnedDate: returnedDateValue,
+    history,
+  });
+  if (existing) {
+    const index = state.assets.findIndex((asset) => asset.id === existing.id);
+    state.assets[index] = data;
+    logActivity(currentUser().id, "asset_updated", `Updated asset ${data.serialNumber}`);
+  } else {
+    data.history.push(assetHistoryItem(nowText(), data.currentUser || "Register", "Asset added to register"));
+    state.assets.push(data);
+    logActivity(currentUser().id, "asset_created", `Added asset ${data.serialNumber}`);
+  }
+  state.editingAssetId = null;
+  saveState();
+  clearDialogDraft(byId("assetDialog"));
+  byId("assetDialog").close();
+  renderCurrentView();
+}
+
+function downloadAssetRegister() {
+  if (!canManage()) return notify("Only Super Admin and Admin can download the asset register.");
+  const header = ["DEVICE", "BRAND/MODEL", "SERIAL NUMBER", "OS", "STATUS", "CONDITION", "REMARK", "CURRENT USER", "ASSIGNED DATE", "RETURNED DATE", "ASSET USER HISTORY"];
+  const rows = state.assets.map((asset) =>
+    [asset.device, asset.brandModel, asset.serialNumber, asset.os, asset.status, asset.condition, asset.remark, asset.currentUser, asset.assignedDate, asset.returnedDate, asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ")]
+      .map(csvEscape)
+      .join(","),
+  );
+  downloadText("asset-register.csv", [header.join(","), ...rows].join("\n"));
+  logActivity(currentUser().id, "asset_register_downloaded", "Downloaded asset register");
+}
+
+async function importAssetRegister(event) {
+  if (!canManage()) return notify("Only Super Admin and Admin can bulk upload assets.");
+  const file = event.target.files?.[0];
+  if (!file) return;
+  let imported = [];
+  if (file.name.toLowerCase().endsWith(".xlsx")) {
+    if (!backendAvailable) {
+      event.target.value = "";
+      return notify("XLSX upload requires the backend server. You can also save the Excel sheet as CSV and upload it.");
+    }
+    const response = await fetch(`${API_BASE}/api/parse-assets`, { method: "POST", body: await file.arrayBuffer() });
+    const payload = await response.json();
+    if (!payload.ok) {
+      event.target.value = "";
+      return notify(`Could not read Excel file: ${payload.error}`);
+    }
+    imported = parseAssetUploadRows(payload.rows || []);
+  } else {
+    imported = parseAssetUpload(await file.text());
+  }
+  if (!imported.length) {
+    event.target.value = "";
+    return notify("No valid asset rows found. Use Excel to save the register as CSV or TSV, then upload it.");
+  }
+  let created = 0;
+  let updated = 0;
+  imported.forEach((asset) => {
+    const existing = state.assets.find((item) => item.serialNumber.toLowerCase() === asset.serialNumber.toLowerCase());
+    if (existing) {
+      Object.assign(existing, { ...existing, ...asset, id: existing.id });
+      existing.history.push(assetHistoryItem(nowText(), asset.currentUser || "Bulk upload", "Updated by bulk upload"));
+      updated += 1;
+    } else {
+      state.assets.push({ ...asset, id: `AS-${nextNumericId(state.assets.map((item) => item.id))}` });
+      created += 1;
+    }
+  });
+  logActivity(currentUser().id, "asset_bulk_upload", `Bulk uploaded ${created} new and ${updated} updated assets`);
+  saveState();
+  event.target.value = "";
+  renderCurrentView();
+  notify(`Bulk upload complete. ${created} added, ${updated} updated.`);
+}
+
+function parseAssetUpload(text) {
+  const delimiter = text.includes("\t") ? "\t" : ",";
+  return parseAssetUploadRows(parseDelimitedRows(text, delimiter));
+}
+
+function parseAssetUploadRows(rows) {
+  rows = rows.filter((row) => row.some(Boolean));
+  if (rows.length < 2) return [];
+  const headerIndex = findAssetHeaderRow(rows);
+  if (headerIndex < 0) return [];
+  const headers = rows[headerIndex].map((cell) => normalizeHeader(cell));
+  return rows.slice(headerIndex + 1).map((row) => {
+    const record = Object.fromEntries(headers.map((header, index) => [header, row[index] || ""]));
+    const brand = assetRecordValue(record, ["brand"]);
+    const model = assetRecordValue(record, ["model"]);
+    const explicitBrandModel = assetRecordValue(record, ["brandmodel", "brand/model"]);
+    const serialNumber = assetRecordValue(record, ["serialnumber", "deviceidserialno", "deviceidserialnumber", "serialno", "serial"]);
+    const previousUser = assetRecordValue(record, ["previoususer", "assetuserhistory", "userhistory"]);
+    const extraRemark = assetRemarkDetails(record);
+    const history = parseAssetHistoryText(previousUser || assetRecordValue(record, ["assetuserhistory", "history"]));
+    const asset = makeAsset({
+      id: "",
+      device: assetRecordValue(record, ["device"]) || "Unspecified Device",
+      brandModel: explicitBrandModel || [brand, model].filter(Boolean).join(" ") || "Unspecified Brand/Model",
+      serialNumber,
+      os: assetRecordValue(record, ["os"]),
+      status: assetRecordValue(record, ["status"]),
+      condition: assetRecordValue(record, ["condition"]),
+      remark: [assetRecordValue(record, ["remark"]), extraRemark].filter(Boolean).join(" | "),
+      currentUser: assetRecordValue(record, ["currentuser", "user"]),
+      assignedDate: formatAssetDate(assetRecordValue(record, ["assigneddate"])),
+      returnedDate: formatAssetDate(assetRecordValue(record, ["returneddate", "datereturned", "returndate", "returnedon"])),
+      history,
+    });
+    if (!asset.serialNumber) return null;
+    if (!asset.history.length) asset.history.push(assetHistoryItem(nowText(), asset.currentUser || "Bulk upload", "Imported from bulk upload"));
+    return asset;
+  }).filter(Boolean);
+}
+
+function findAssetHeaderRow(rows) {
+  return rows.findIndex((row) => {
+    const headers = row.map((cell) => normalizeHeader(cell));
+    const hasDevice = headers.includes("device");
+    const hasSerial = headers.some((header) => ["serialnumber", "deviceidserialno", "deviceidserialnumber", "serialno", "serial"].includes(header));
+    const hasOwner = headers.includes("currentuser") || headers.includes("previoususer") || headers.includes("userhistory");
+    const hasCondition = headers.includes("condition") || headers.includes("status");
+    return hasDevice && hasSerial && hasOwner && hasCondition;
+  });
+}
+
+function assetRecordValue(record, keys) {
+  for (const key of keys) {
+    const normalizedKey = normalizeHeader(key);
+    if (record[normalizedKey] !== undefined && String(record[normalizedKey]).trim() !== "") return String(record[normalizedKey]).trim();
+  }
+  return "";
+}
+
+function assetRemarkDetails(record) {
+  const details = [
+    ["RAM/ROM", assetRecordValue(record, ["ramrom"])],
+    ["Position", assetRecordValue(record, ["position"])],
+    ["Admin Access", assetRecordValue(record, ["adminaccess"])],
+    ["Asset Form", assetRecordValue(record, ["assetform"])],
+  ];
+  return details
+    .filter(([, value]) => value)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join(" | ");
+}
+
+function formatAssetDate(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const serial = Number(text);
+  if (Number.isFinite(serial) && serial > 20000 && serial < 80000) {
+    const excelEpoch = Date.UTC(1899, 11, 30);
+    return new Date(excelEpoch + serial * 86400000).toISOString().slice(0, 10);
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString().slice(0, 10);
+}
+
+function parseDelimitedRows(text, delimiter) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const next = text[index + 1];
+    if (char === '"' && quoted && next === '"') {
+      cell += '"';
+      index += 1;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === delimiter && !quoted) {
+      row.push(cell.trim());
+      cell = "";
+    } else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && next === "\n") index += 1;
+      row.push(cell.trim());
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  row.push(cell.trim());
+  rows.push(row);
+  return rows;
+}
+
+function parseAssetHistoryText(value) {
+  return String(value || "")
+    .split(/\n|;/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split("|").map((item) => item.trim());
+      return parts.length >= 3 ? assetHistoryItem(parts[0], parts[1], parts.slice(2).join(" | ")) : assetHistoryItem(nowText(), "", line);
+    });
+}
+
+function customizeAssetCounters() {
+  if (!canManage()) return notify("Only Super Admin and Admin can customize asset counters.");
+  const current = state.assetCounterConfig.join(", ");
+  const next = prompt("Enter device types to count, separated by commas.", current);
+  if (next === null) return;
+  state.assetCounterConfig = next.split(",").map((item) => item.trim()).filter(Boolean);
+  if (!state.assetCounterConfig.some((item) => item.toLowerCase() === "laptop")) state.assetCounterConfig.unshift("Laptop");
+  logActivity(currentUser().id, "asset_counter_updated", `Updated asset counters: ${state.assetCounterConfig.join(", ")}`);
+  saveState();
+  renderAssetCounters();
+}
+
+function isDeviceType(asset, deviceType) {
+  return asset.device.toLowerCase().includes(deviceType.toLowerCase());
+}
+
+function renderPeople() {
+  const people = visiblePeople();
+  const mode = state.peopleViewMode || "tiles";
+  byId("peopleViewMode").value = mode;
+  byId("addUser").hidden = !canManage();
+  byId("bulkUploadPeople").hidden = !canManage();
+  byId("peopleGrid").className = `people-grid people-view-${mode}`;
+  byId("peopleGrid").innerHTML =
+    people
+      .map(
+        (person) => `<article class="person-card ${person.archived ? "archived-person" : ""}" data-person-id="${person.id}" tabindex="0" role="button" data-tooltip="Open full profile, history, and activity.">
+        <div class="person-avatar">${personInitials(person)}</div>
+        <div class="person-card-title">
+          <strong>${fullName(person)}</strong>
+          ${person.archived ? `<span class="status-pill archived-pill">Archived</span>` : ""}
+        </div>
+        <p class="meta">${roles[person.role].label} | ${person.department} | ${person.team}</p>
+        <p class="person-card-content">${person.email}<br><span class="meta">Username: ${person.username}</span><br><span class="meta">Lead: ${person.leadId ? personName(person.leadId) : "None"}</span></p>
+        <div class="person-card-actions">
+          ${
+            canEditUser(person)
+              ? `<button class="secondary-action" type="button" data-edit-user="${person.id}" data-tooltip="Edit this user's profile and login information.">Edit Profile</button>`
+              : ""
+          }
+          ${
+            canArchiveOrDeleteUser(person)
+              ? person.archived
+                ? `<button class="secondary-action" type="button" data-restore-user="${person.id}" data-tooltip="Restore this user's login access.">Restore</button>`
+                : `<button class="quiet-action" type="button" data-archive-user="${person.id}" data-tooltip="Archive this user and disable their login access.">Archive</button>`
+              : ""
+          }
+          ${
+            canArchiveOrDeleteUser(person)
+              ? `<button class="danger-action" type="button" data-delete-user="${person.id}" data-tooltip="Permanently delete this user profile.">Delete</button>`
+              : ""
+          }
+        </div>
+      </article>`,
+      )
+      .join("") || emptyState("No people are visible for this account.");
+  byId("peopleGrid").querySelectorAll("[data-person-id]").forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      openPeopleDetailLayer(card.dataset.personId);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openPeopleDetailLayer(card.dataset.personId);
+      }
+    });
+  });
+  byId("peopleGrid").querySelectorAll("[data-edit-user]").forEach((button) => button.addEventListener("click", () => openEditUserDialog(button.dataset.editUser)));
+  byId("peopleGrid").querySelectorAll("[data-archive-user]").forEach((button) => button.addEventListener("click", () => archiveUser(button.dataset.archiveUser)));
+  byId("peopleGrid").querySelectorAll("[data-restore-user]").forEach((button) => button.addEventListener("click", () => restoreUser(button.dataset.restoreUser)));
+  byId("peopleGrid").querySelectorAll("[data-delete-user]").forEach((button) => button.addEventListener("click", () => deleteUser(button.dataset.deleteUser)));
+  if (state.activePersonId && canViewPersonDetail(state.activePersonId)) renderPeopleDetailLayer();
+  else closePeopleDetailLayer(false);
+}
+
+function personInitials(person) {
+  return `${person.firstName?.[0] || ""}${person.lastName?.[0] || ""}`.toUpperCase() || "U";
+}
+
+function canViewPersonDetail(personId) {
+  return visiblePeople().some((person) => person.id === personId);
+}
+
+function openPeopleDetailLayer(personId) {
+  if (!canViewPersonDetail(personId)) return notify("You cannot view this user's details.");
+  state.activePersonId = personId;
+  renderPeopleDetailLayer();
+}
+
+function closePeopleDetailLayer(clearActive = true) {
+  if (clearActive) state.activePersonId = null;
+  byId("peopleDetailLayer").classList.add("is-hidden");
+  byId("peopleDetailContent").innerHTML = "";
+}
+
+function renderPeopleDetailLayer() {
+  const person = state.people.find((item) => item.id === state.activePersonId);
+  if (!person || !canViewPersonDetail(person.id)) return closePeopleDetailLayer();
+  const tickets = userTickets(person.id);
+  const logs = userActivityLogs(person.id);
+  byId("peopleDetailContent").innerHTML = `<div class="people-detail-header">
+      <div class="person-avatar large-avatar">${personInitials(person)}</div>
+      <div>
+        <span class="status-pill">${roles[person.role].label}</span>
+        <h2>${fullName(person)}</h2>
+        <p class="meta">${person.email || "No email"} | ${person.department || "No department"}</p>
+      </div>
+    </div>
+    <div class="detail-actions">
+      <button class="secondary-action" type="button" data-download-user="details">Download Details</button>
+      <button class="secondary-action" type="button" data-download-user="history">Download History</button>
+      <button class="secondary-action" type="button" data-download-user="activity">Download Activity</button>
+      <button class="secondary-action" type="button" data-download-user="all">Download All</button>
+      ${canManage() ? `<button class="primary-action" type="button" data-reset-password="${person.id}">Send Password Reset</button>` : ""}
+    </div>
+    <section class="detail-section">
+      ${personDetailRows(person).map(([label, value]) => `<div class="detail-row"><strong>${label}</strong><span>${value || "-"}</span></div>`).join("")}
+    </section>
+    <section class="detail-section">
+      <h3>User History</h3>
+      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${ticket.id} | ${ticket.status}</strong><p class="meta">${ticket.createdAt} | ${ticket.title}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
+    </section>
+    <section class="detail-section">
+      <h3>Activity</h3>
+      <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${formatActionName(log.action)}</strong><p>${log.details}</p><p class="meta">${log.at}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
+    </section>`;
+  byId("peopleDetailLayer").classList.remove("is-hidden");
+  byId("peopleDetailContent").querySelectorAll("[data-download-user]").forEach((button) => {
+    button.addEventListener("click", () => downloadUserDetail(person.id, button.dataset.downloadUser));
+  });
+  byId("peopleDetailContent").querySelector("[data-reset-password]")?.addEventListener("click", () => sendPasswordResetLink(person.id));
+}
+
+function personDetailRows(person) {
+  return [
+    ["User ID", person.id],
+    ["First Name", person.firstName],
+    ["Last Name", person.lastName],
+    ["Username", person.username],
+    ["Email", person.email],
+    ["Role", roles[person.role]?.label || person.role],
+    ["Department", person.department],
+    ["Team", person.team],
+    ["Team Lead", person.leadId ? personName(person.leadId) : "None"],
+    ["Status", person.archived ? "Archived" : person.active === false ? "Inactive" : "Active"],
+  ];
+}
+
+function userTickets(personId) {
+  return state.tickets.filter((ticket) => ticket.requesterId === personId || ticket.assignedToId === personId);
+}
+
+function userActivityLogs(personId) {
+  return visibleActivityLogs().filter((log) => log.actorId === personId);
+}
+
+function downloadUserDetail(personId, type) {
+  const person = state.people.find((item) => item.id === personId);
+  if (!person || !canViewPersonDetail(personId)) return notify("You cannot download this user's details.");
+  const filename = `${person.username || person.id}-${type}.txt`;
+  downloadText(filename, userDetailText(person, type));
+  logActivity(currentUser().id, "user_detail_downloaded", `Downloaded ${type} for ${fullName(person)}`);
+}
+
+function userDetailText(person, type = "all") {
+  const detailLines = [`${fullName(person)} (${person.id})`, "", ...personDetailRows(person).map(([label, value]) => `${label}: ${value || "-"}`)];
+  const historyLines = ["", "Ticket History", ...userTickets(person.id).map((ticket) => `${ticket.id} | ${ticket.status} | ${ticket.createdAt} | ${ticket.title}`)];
+  const activityLines = ["", "Activity", ...userActivityLogs(person.id).map((log) => `${log.at} | ${formatActionName(log.action)} | ${log.details}`)];
+  if (type === "details") return detailLines.join("\n");
+  if (type === "history") return historyLines.join("\n");
+  if (type === "activity") return activityLines.join("\n");
+  return [...detailLines, ...historyLines, ...activityLines].join("\n");
+}
+
+function sendPasswordResetLink(personId) {
+  const person = state.people.find((item) => item.id === personId);
+  if (!person || !canEditUser(person)) return notify("You cannot send a password reset to this user.");
+  if (!person.email) return notify("This user does not have an email address.");
+  const token = Math.random().toString(36).slice(2, 10).toUpperCase();
+  person.resetToken = token;
+  person.resetRequestedAt = nowText();
+  const resetLink = `${location.origin}${location.pathname}?reset=${token}`;
+  logActivity(currentUser().id, "password_reset_sent", `Sent password reset link to ${fullName(person)} at ${person.email}`);
+  saveState();
+  renderPeopleDetailLayer();
+  notify(`Password reset link sent to ${person.email}: ${resetLink}`);
+}
+
+function openCreateUserDialog() {
+  state.editingUserId = null;
+  openUserDialog();
+}
+
+function openEditUserDialog(userId) {
+  state.editingUserId = userId;
+  openUserDialog();
+}
+
+function openUserDialog() {
+  if (!canManage()) return;
+  const dialog = byId("userDialog");
+  const person = state.people.find((item) => item.id === state.editingUserId) || null;
+  const context = person ? `user-${person.id}` : "user-new";
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("userDialog", context);
+  clearDialogDraft(dialog);
+  if (person && !canEditUser(person)) return notify("Admin cannot edit Super Admin profiles.");
+  byId("userDialogTitle").textContent = person ? `Edit ${fullName(person)}` : "Create User";
+  populateSelect("userRole", allowedRoleKeys().map((key) => roles[key].label));
+  populateSelect("userTeam", state.lookups.team);
+  populateSelect("userLead", ["No Team Lead", ...state.people.filter((item) => item.active && !item.archived && item.role === "team_lead").map(fullName)]);
+  byId("userFirstName").value = person?.firstName || "";
+  byId("userLastName").value = person?.lastName || "";
+  byId("userEmail").value = person?.email || "";
+  byId("userDepartment").value = person?.department || "";
+  byId("userUsername").value = person?.username || "";
+  byId("userPassword").value = person?.password || "";
+  byId("userRole").value = person ? roles[person.role].label : roles.user.label;
+  byId("userTeam").value = person?.team || state.lookups.team[0];
+  byId("userLead").value = person?.leadId ? fullName(personById(person.leadId)) : "No Team Lead";
+  showDialog("userDialog", context);
+}
+
+function saveUserProfile() {
+  const roleKey = roleKeyFromLabel(byId("userRole").value);
+  if (currentRole() === "admin" && roleKey === "super_admin") return notify("Admin cannot create or edit Super Admin profiles.");
+  const existingPerson = state.people.find((person) => person.id === state.editingUserId);
+  const username = byId("userUsername").value.trim().toLowerCase();
+  if (!byId("userFirstName").value.trim() || !byId("userLastName").value.trim() || !username) return notify("First name, last name, and username are required.");
+  const duplicate = state.people.find((person) => person.username === username && person.id !== state.editingUserId);
+  if (duplicate) return notify("That username is already in use.");
+  const lead = state.people.find((person) => fullName(person) === byId("userLead").value);
+  const data = {
+    firstName: byId("userFirstName").value.trim(),
+    lastName: byId("userLastName").value.trim(),
+    email: byId("userEmail").value.trim(),
+    department: byId("userDepartment").value.trim(),
+    role: roleKey,
+    username,
+    password: byId("userPassword").value || "password123",
+    team: byId("userTeam").value,
+    leadId: lead?.id || "",
+    active: existingPerson ? existingPerson.active !== false : true,
+    archived: existingPerson ? existingPerson.archived === true : false,
+  };
+  if (state.editingUserId) {
+    const index = state.people.findIndex((person) => person.id === state.editingUserId);
+    state.people[index] = { ...state.people[index], ...data };
+    logActivity(currentUser().id, "user_updated", `Updated profile for ${data.firstName} ${data.lastName}`);
+  } else {
+    const id = `U-${String(nextNumericId(state.people.map((person) => person.id))).padStart(3, "0")}`;
+    state.people.push({ id, ...data });
+    logActivity(currentUser().id, "user_created", `Created profile for ${data.firstName} ${data.lastName}`);
+  }
+  state.editingUserId = null;
+  saveState();
+  renderDemoUsers();
+  clearDialogDraft(byId("userDialog"));
+  byId("userDialog").close();
+  renderCurrentView();
+}
+
+async function importPeopleRegister(event) {
+  if (!canManage()) return notify("Only Super Admin and Admin can bulk upload users.");
+  const file = event.target.files?.[0];
+  if (!file) return;
+  let imported = [];
+  if (file.name.toLowerCase().endsWith(".xlsx")) {
+    if (!backendAvailable) {
+      event.target.value = "";
+      return notify("XLSX upload requires the backend server. You can also save the user sheet as CSV and upload it.");
+    }
+    const response = await fetch(`${API_BASE}/api/parse-assets`, { method: "POST", body: await file.arrayBuffer() });
+    const payload = await response.json();
+    if (!payload.ok) {
+      event.target.value = "";
+      return notify(`Could not read Excel file: ${payload.error}`);
+    }
+    imported = parsePeopleUploadRows(payload.rows || []);
+  } else {
+    imported = parsePeopleUpload(await file.text());
+  }
+  if (!imported.length) {
+    event.target.value = "";
+    return notify("No valid user rows found. Include at least first name, last name, and username.");
+  }
+  let created = 0;
+  let updated = 0;
+  imported.forEach((person) => {
+    const existing = state.people.find((item) => item.username === person.username);
+    if (existing) {
+      if (currentRole() === "admin" && existing.role === "super_admin") return;
+      Object.assign(existing, { ...existing, ...person, id: existing.id, active: existing.active !== false, archived: existing.archived === true });
+      updated += 1;
+    } else {
+      state.people.push({ id: `U-${String(nextNumericId(state.people.map((item) => item.id))).padStart(3, "0")}`, ...person, active: true, archived: false });
+      created += 1;
+    }
+  });
+  logActivity(currentUser().id, "users_bulk_upload", `Bulk uploaded ${created} new and ${updated} updated user profiles`);
+  saveState();
+  renderDemoUsers();
+  event.target.value = "";
+  renderCurrentView();
+  notify(`People bulk upload complete. ${created} created, ${updated} updated.`);
+}
+
+function parsePeopleUpload(text) {
+  const delimiter = text.includes("\t") ? "\t" : ",";
+  return parsePeopleUploadRows(parseDelimitedRows(text, delimiter));
+}
+
+function parsePeopleUploadRows(rows) {
+  rows = rows.filter((row) => row.some(Boolean));
+  if (rows.length < 2) return [];
+  const headerIndex = findPeopleHeaderRow(rows);
+  if (headerIndex < 0) return [];
+  const headers = rows[headerIndex].map((cell) => normalizeHeader(cell));
+  return rows.slice(headerIndex + 1).map((row) => {
+    const record = Object.fromEntries(headers.map((header, index) => [header, row[index] || ""]));
+    const firstName = peopleRecordValue(record, ["firstname", "first"]);
+    const lastName = peopleRecordValue(record, ["lastname", "surname", "last"]);
+    const username = peopleRecordValue(record, ["username", "user name", "user", "login"]).toLowerCase();
+    const roleKey = roleKeyFromText(peopleRecordValue(record, ["role"]) || roles.user.label);
+    if (!firstName || !lastName || !username) return null;
+    if (currentRole() === "admin" && roleKey === "super_admin") return null;
+    const leadName = peopleRecordValue(record, ["teamlead", "lead", "manager"]);
+    const lead = state.people.find((person) => person.role === "team_lead" && fullName(person).toLowerCase() === leadName.toLowerCase());
+    return {
+      firstName,
+      lastName,
+      email: peopleRecordValue(record, ["email", "emailaddress"]),
+      department: peopleRecordValue(record, ["department"]) || peopleRecordValue(record, ["team"]) || "General",
+      role: roleKey,
+      username,
+      password: peopleRecordValue(record, ["password"]) || "password123",
+      team: peopleRecordValue(record, ["team"]) || state.lookups.team[0],
+      leadId: lead?.id || "",
+    };
+  }).filter(Boolean);
+}
+
+function roleKeyFromText(value) {
+  const normalized = normalizeHeader(value);
+  return Object.keys(roles).find((key) => normalizeHeader(key) === normalized || normalizeHeader(roles[key].label) === normalized) || "user";
+}
+
+function findPeopleHeaderRow(rows) {
+  return rows.findIndex((row) => {
+    const headers = row.map((cell) => normalizeHeader(cell));
+    return headers.includes("firstname") && headers.includes("lastname") && (headers.includes("username") || headers.includes("user") || headers.includes("login"));
+  });
+}
+
+function peopleRecordValue(record, keys) {
+  for (const key of keys) {
+    const normalizedKey = normalizeHeader(key);
+    if (record[normalizedKey] !== undefined && String(record[normalizedKey]).trim() !== "") return String(record[normalizedKey]).trim();
+  }
+  return "";
+}
+
+function archiveUser(userId) {
+  const person = state.people.find((item) => item.id === userId);
+  if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot archive this user.");
+  person.active = false;
+  person.archived = true;
+  logActivity(currentUser().id, "user_archived", `Archived profile for ${fullName(person)}`);
+  saveState();
+  renderDemoUsers();
+  renderCurrentView();
+}
+
+function restoreUser(userId) {
+  const person = state.people.find((item) => item.id === userId);
+  if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot restore this user.");
+  person.active = true;
+  person.archived = false;
+  logActivity(currentUser().id, "user_restored", `Restored profile for ${fullName(person)}`);
+  saveState();
+  renderDemoUsers();
+  renderCurrentView();
+}
+
+function deleteUser(userId) {
+  const person = state.people.find((item) => item.id === userId);
+  if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot delete this user.");
+  if (!confirm(`Delete ${fullName(person)} permanently? Ticket history will keep their past references as Unknown if needed.`)) return;
+  state.people = state.people.filter((item) => item.id !== userId);
+  state.people.forEach((item) => {
+    if (item.leadId === userId) item.leadId = "";
+  });
+  if (state.editingUserId === userId) state.editingUserId = null;
+  logActivity(currentUser().id, "user_deleted", `Deleted profile for ${fullName(person)}`);
+  saveState();
+  renderDemoUsers();
+  renderCurrentView();
+}
+
+function renderKnowledge() {
+  byId("addArticle").hidden = !canManage();
+  const articles = state.articles.map(normalizeArticle);
+  const selected = articles.find((article) => article.title === state.activeArticleTitle) || articles[0];
+  state.activeArticleTitle = selected?.title || "";
+  byId("articleList").innerHTML = articles
+    .map(
+      (article, index) => `<button class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""}" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${article.title}</strong><p class="meta">${article.category} | ${article.visibility}</p></button>`,
+    )
+    .join("") || emptyState("No knowledge articles yet.");
+  byId("articleDetail").innerHTML = selected ? knowledgeArticleDetail(selected) : emptyState("Select an article to view its content.");
+  byId("articleList").querySelectorAll("[data-article-index]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.activeArticleTitle = articles[Number(button.dataset.articleIndex)]?.title || "";
+      renderKnowledge();
+    });
+  });
+}
+
+function normalizeArticle(article) {
+  return {
+    ...article,
+    category: article.category || "General",
+    visibility: article.visibility || "All employees",
+    content: article.content || `${article.title} guidance is ready for your internal process notes. Add the exact steps, approval requirements, expected response time, and escalation path for this topic.`,
+  };
+}
+
+function knowledgeArticleDetail(article) {
+  return `<div>
+    <span class="status-pill">${article.category}</span>
+    <h2>${article.title}</h2>
+    <p class="meta">${article.visibility}</p>
+  </div>
+  <div class="knowledge-content">${paragraphsFromText(article.content)}</div>`;
+}
+
+function paragraphsFromText(text) {
+  return String(text || "")
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${paragraph.trim()}</p>`)
+    .join("");
+}
+
+function renderSettings() {
+  byId("lookupList").innerHTML = Object.entries(state.lookups)
+    .map(([kind, values]) => `<div class="lookup-row"><div><strong>${titleCase(kind)}</strong><p class="meta">${values.join(", ")}</p></div></div>`)
+    .join("");
+  byId("roleMatrix").innerHTML = Object.entries(roles)
+    .map(([key, role]) => `<div class="role-row"><div><strong>${role.label}</strong><ul>${role.permissions.map((item) => `<li>${item}</li>`).join("")}</ul></div><span class="status-pill">${role.views.length} modules</span></div>`)
+    .join("");
+  renderEmailSettings();
+  renderTimeSettings();
+}
+
+function renderEmailSettings() {
+  const settings = state.notificationSettings;
+  byId("emailEnabled").checked = settings.emailEnabled;
+  byId("smtpHost").value = settings.smtpHost;
+  byId("smtpPort").value = settings.smtpPort;
+  byId("senderName").value = settings.senderName;
+  byId("senderEmail").value = settings.senderEmail;
+  byId("notificationRecipients").value = settings.recipients;
+  byId("emailNewTicket").checked = settings.emailNewTicket;
+  byId("emailLateTicket").checked = settings.emailLateTicket;
+  byId("emailAssignedTicket").checked = settings.emailAssignedTicket;
+  byId("soundEnabled").checked = settings.soundEnabled;
+  byId("emailSetupStatus").textContent = settings.emailEnabled ? "Email notifications are enabled." : "Email notifications are disabled.";
+}
+
+function saveEmailSettings() {
+  if (!canManage()) return notify("Only Super Admin and Admin can update email notification setup.");
+  state.notificationSettings = readEmailSettingsFromForm();
+  logActivity(currentUser().id, "notification_setup_updated", "Updated email notification setup");
+  saveState();
+  renderEmailSettings();
+  notify("Email notification setup saved.");
+}
+
+function testEmailSetup() {
+  if (!canManage()) return notify("Only Super Admin and Admin can test email notification setup.");
+  const settings = readEmailSettingsFromForm();
+  const missing = [];
+  if (!settings.smtpHost) missing.push("SMTP host");
+  if (!settings.smtpPort) missing.push("SMTP port");
+  if (!settings.senderEmail) missing.push("sender email");
+  if (!settings.recipients) missing.push("recipients");
+  byId("emailSetupStatus").textContent = missing.length
+    ? `Setup needs: ${missing.join(", ")}.`
+    : "Setup looks ready. Connect production SMTP credentials on the backend before live email sending.";
+  if (!missing.length) playNotificationSound();
+}
+
+function readEmailSettingsFromForm() {
+  return {
+    emailEnabled: byId("emailEnabled").checked,
+    smtpHost: byId("smtpHost").value.trim(),
+    smtpPort: byId("smtpPort").value.trim() || "587",
+    senderName: byId("senderName").value.trim() || "BuyBetter Service Desk",
+    senderEmail: byId("senderEmail").value.trim(),
+    recipients: byId("notificationRecipients").value.trim(),
+    emailNewTicket: byId("emailNewTicket").checked,
+    emailLateTicket: byId("emailLateTicket").checked,
+    emailAssignedTicket: byId("emailAssignedTicket").checked,
+    soundEnabled: byId("soundEnabled").checked,
+  };
+}
+
+function renderTimeSettings() {
+  const settings = state.timeSettings || defaultState.timeSettings;
+  populateSelect("timeZoneSelect", TIME_ZONES);
+  byId("timeZoneSelect").value = settings.timeZone || "Africa/Lagos";
+  byId("manualTimeEnabled").checked = settings.manualEnabled === true;
+  byId("manualDateTime").value = settings.manualDateTime || "";
+  byId("timeZoneSelect").disabled = !canManage();
+  byId("manualTimeEnabled").disabled = !canManage();
+  byId("manualDateTime").disabled = !canManage() || settings.manualEnabled !== true;
+  byId("saveTimeSettings").hidden = !canManage();
+  byId("resetTimeSettings").hidden = !canManage();
+  byId("timeSettingsStatus").textContent = `${settings.manualEnabled ? "Custom dashboard time is active." : "Using device time."} Current zone: ${settings.timeZone || "Africa/Lagos"}.`;
+}
+
+function saveTimeSettings() {
+  if (!canManage()) return notify("Only Super Admin and Admin can update time and date settings.");
+  const manualEnabled = byId("manualTimeEnabled").checked;
+  const manualDateTime = byId("manualDateTime").value;
+  if (manualEnabled && !manualDateTime) return notify("Select a date and time or turn off custom time.");
+  state.timeSettings = {
+    timeZone: byId("timeZoneSelect").value || "Africa/Lagos",
+    manualEnabled,
+    manualDateTime,
+    manualSetAt: manualEnabled ? new Date().toISOString() : "",
+  };
+  logActivity(currentUser().id, "time_settings_updated", `Updated time settings to ${state.timeSettings.timeZone}`);
+  saveState();
+  renderClock();
+  renderTimeSettings();
+  notify("Time and date settings saved.");
+}
+
+function resetTimeSettings() {
+  if (!canManage()) return notify("Only Super Admin and Admin can update time and date settings.");
+  state.timeSettings = { ...defaultState.timeSettings, timeZone: byId("timeZoneSelect").value || "Africa/Lagos" };
+  logActivity(currentUser().id, "time_settings_reset", "Reset dashboard time to device time");
+  saveState();
+  renderClock();
+  renderTimeSettings();
+}
+
+function playNotificationSound() {
+  const soundToggle = byId("soundEnabled");
+  const soundEnabled = soundToggle ? soundToggle.checked : state.notificationSettings?.soundEnabled;
+  if (!soundEnabled) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  audioContext = audioContext || new AudioContextClass();
+  if (audioContext.state === "suspended") audioContext.resume();
+  const now = audioContext.currentTime;
+  playChimTone(880, now, 0.12);
+  playChimTone(1320, now + 0.11, 0.16);
+}
+
+function playChimTone(frequency, startAt, duration) {
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(frequency, startAt);
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.exponentialRampToValueAtTime(0.16, startAt + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+  oscillator.start(startAt);
+  oscillator.stop(startAt + duration + 0.02);
+}
+
+function renderBackend() {
+  if (!canManage()) return;
+  const allTickets = currentRole() === "admin" ? state.tickets.filter((ticket) => personById(ticket.requesterId)?.role !== "super_admin") : state.tickets;
+  const visibleLogs = visibleActivityLogs();
+  renderActivityLogFilters(visibleLogs);
+  const logs = filteredActivityLogs(visibleLogs);
+  const orderedLogs = logs.slice().reverse();
+  if (!orderedLogs.some((log) => log.id === state.activeActivityLogId)) state.activeActivityLogId = orderedLogs[0]?.id || null;
+  const metrics = [
+    ["Total Users", currentRole() === "admin" ? state.people.filter((person) => person.role !== "super_admin").length : state.people.length, "var(--primary)"],
+    ["All Tickets", allTickets.length, "var(--teal)"],
+    ["Total Assets", state.assets.length, "var(--primary-dark)"],
+    ["Late Tickets", allTickets.filter(isLate).length, "var(--red)"],
+    ["Activity Logs", logs.length, "var(--green)"],
+  ];
+  byId("backendMetrics").innerHTML = metrics
+    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
+    .join("");
+  byId("activityLogList").innerHTML = orderedLogs.map((log) => renderActivityLogItem(log, log.id === state.activeActivityLogId)).join("") || emptyState("No activity logs visible.");
+  byId("activityLogList").querySelectorAll("[data-log-id]").forEach((button) => button.addEventListener("click", () => selectActivityLog(button.dataset.logId)));
+  renderActivityLogDetail(orderedLogs.find((log) => log.id === state.activeActivityLogId));
+  byId("operationsSummary").innerHTML = [
+    ["Backend Scope", currentRole() === "super_admin" ? "All users, tickets, history, and logs" : "All non-Super Admin users, tickets, and logs"],
+    ["History Control", currentRole() === "super_admin" ? "Can edit and download ticket history" : "Can download ticket history only"],
+    ["Asset Register", "Super Admin and Admin can add, edit, bulk upload, download, and audit assets"],
+    ["Late Rule", "Any untreated ticket after 24 hours is flagged late"],
+  ]
+    .map(([title, value]) => `<article class="article-card"><strong>${title}</strong><p class="meta">${value}</p></article>`)
+    .join("");
+}
+
+function renderActivityLogFilters(logs) {
+  const filters = state.activityLogFilters;
+  byId("activitySearch").value = filters.search;
+  byId("activityDateFrom").value = filters.dateFrom;
+  byId("activityDateTo").value = filters.dateTo;
+  const statusOptions = uniqueValues([...state.lookups.status, "Late", "Assigned", "Unassigned", "Archived", "Deleted", "Created", "Updated"]);
+  populateFilterSelect("activityStatusFilter", [["all", "All Statuses"], ...statusOptions.map((status) => [status.toLowerCase(), status])], filters.status);
+  const activities = uniqueValues(logs.map((log) => log.action)).sort();
+  populateFilterSelect("activityActionFilter", [["all", "All Activities"], ...activities.map((action) => [action, formatActionName(action)])], filters.activity);
+  const users = uniqueValues(logs.map((log) => log.actorId)).map((id) => [id, personName(id)]).sort((a, b) => a[1].localeCompare(b[1]));
+  populateFilterSelect("activityUserFilter", [["all", "All Users"], ...users], filters.user);
+}
+
+function populateFilterSelect(id, options, selectedValue) {
+  const select = byId(id);
+  const hasSelected = options.some(([value]) => value === selectedValue);
+  const finalOptions = hasSelected || !selectedValue || selectedValue === "all" ? options : [...options, [selectedValue, selectedValue]];
+  select.innerHTML = finalOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+  select.value = hasSelected ? selectedValue : "all";
+  if (!hasSelected && selectedValue !== "all") state.activityLogFilters[id === "activityUserFilter" ? "user" : id === "activityActionFilter" ? "activity" : "status"] = "all";
+}
+
+function uniqueValues(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function renderActivityLogItem(log, selected = false) {
+  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${log.id}" data-tooltip="Show the full activity log details."><strong>${formatActionName(log.action)}</strong><span>${log.details}</span><span class="meta">${log.at} | ${personName(log.actorId)}</span></button>`;
+}
+
+function selectActivityLog(logId) {
+  state.activeActivityLogId = logId;
+  renderBackend();
+}
+
+function renderActivityLogDetail(log) {
+  if (!log) {
+    byId("activityLogDetail").innerHTML = emptyState("Select an activity log to see full details.");
+    return;
+  }
+  const actor = personById(log.actorId);
+  const rows = [
+    ["Log ID", log.id],
+    ["Action", formatActionName(log.action)],
+    ["Actor", personName(log.actorId)],
+    ["Role", actor ? roles[actor.role]?.label || titleCase(actor.role) : "Unknown"],
+    ["Department", actor?.department || "-"],
+    ["Team", actor?.team || "-"],
+    ["Date & Time", log.at],
+    ["Full Details", log.details],
+  ];
+  byId("activityLogDetail").innerHTML = rows
+    .map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${value || "-"}</strong></div>`)
+    .join("");
+}
+
+function formatActionName(action) {
+  return String(action || "").replaceAll("_", " ").toUpperCase();
+}
+
+function openTicketDialog() {
+  const dialog = byId("ticketDialog");
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === "ticket-new") return showDialog("ticketDialog", "ticket-new");
+  clearDialogDraft(dialog);
+  populateSelect("ticketCategory", state.lookups.category);
+  populateSelect("ticketPriority", state.lookups.priority, "Medium");
+  populateSelect("ticketImpact", state.lookups.impact, "Medium");
+  populateSelect("ticketUrgency", state.lookups.urgency, "Medium");
+  populateSelect("ticketTeam", allowedTeamsForTicket());
+  populateSelect("ticketChannel", state.lookups.channel);
+  byId("ticketTitle").value = "";
+  byId("ticketDescription").value = "";
+  showDialog("ticketDialog", "ticket-new");
+}
+
+function allowedTeamsForTicket() {
+  const user = currentUser();
+  if (canManage()) return state.lookups.team;
+  return [user.team];
+}
+
+function saveTicket() {
+  const title = byId("ticketTitle").value.trim();
+  const description = byId("ticketDescription").value.trim();
+  if (!title || !description) return notify("Title and description are required.");
+  const user = currentUser();
+  const ticket = makeTicket({
+    id: `TK-${nextNumericId(state.tickets.map((item) => item.id))}`,
+    title,
+    description,
+    requesterId: user.id,
+    team: byId("ticketTeam").value,
+    assignedToId: null,
+    category: byId("ticketCategory").value,
+    priority: byId("ticketPriority").value,
+    impact: byId("ticketImpact").value,
+    urgency: byId("ticketUrgency").value,
+    channel: byId("ticketChannel").value,
+    status: "Open",
+    createdAt: nowText(),
+    comments: [],
+    history: [historyItem(nowText(), user.id, `Created by ${fullName(user)}`)],
+  });
+  state.tickets.unshift(ticket);
+  state.activeTicketId = ticket.id;
+  logActivity(user.id, "ticket_created", `Created ${ticket.id}`);
+  saveState();
+  clearDialogDraft(byId("ticketDialog"));
+  byId("ticketDialog").close();
+  switchView("tickets");
+}
+
+function openLookupDialog() {
+  if (!canManage()) return notify("Only Super Admin and Admin can customize settings.");
+  const dialog = byId("lookupDialog");
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === "lookup") return showDialog("lookupDialog", "lookup");
+  clearDialogDraft(dialog);
+  populateSelect("lookupKind", Object.keys(state.lookups));
+  byId("lookupValue").value = "";
+  showDialog("lookupDialog", "lookup");
+}
+
+function saveLookup() {
+  const kind = byId("lookupKind").value;
+  const value = byId("lookupValue").value.trim();
+  if (!value) return notify("Enter a value first.");
+  if (!state.lookups[kind].includes(value)) state.lookups[kind].push(value);
+  logActivity(currentUser().id, "setting_updated", `Added ${value} to ${kind}`);
+  saveState();
+  clearDialogDraft(byId("lookupDialog"));
+  byId("lookupDialog").close();
+  renderSettings();
+}
+
+function openHistoryDialog(ticketId) {
+  const dialog = byId("historyDialog");
+  const context = `history-${ticketId}`;
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("historyDialog", context);
+  clearDialogDraft(dialog);
+  state.activeHistoryTicketId = ticketId;
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  byId("historyDialogTitle").textContent = `${ticket.id} History`;
+  byId("historyList").innerHTML = ticket.history
+    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${item.action}</strong><p class="meta">${item.at} | ${personName(item.actorId)}</p></article>`)
+    .join("");
+  byId("editHistory").hidden = currentRole() !== "super_admin";
+  showDialog("historyDialog", context);
+}
+
+function editActiveHistory() {
+  if (currentRole() !== "super_admin") return notify("Only Super Admin can edit ticket history.");
+  const ticket = state.tickets.find((item) => item.id === state.activeHistoryTicketId);
+  const currentText = ticket.history.map((item) => `${item.at} | ${personName(item.actorId)} | ${item.action}`).join("\n");
+  const edited = prompt("Edit ticket history. One entry per line.", currentText);
+  if (!edited) return;
+  ticket.history = edited.split("\n").filter(Boolean).map((line) => historyItem(nowText(), currentUser().id, line.trim()));
+  logActivity(currentUser().id, "history_edited", `Edited history for ${ticket.id}`);
+  saveState();
+  openHistoryDialog(ticket.id);
+  renderTicketDetail();
+}
+
+function downloadActiveHistory() {
+  const ticket = state.tickets.find((item) => item.id === state.activeHistoryTicketId);
+  downloadText(`${ticket.id}-history.txt`, ticketHistoryText(ticket));
+  logActivity(currentUser().id, "history_downloaded", `Downloaded history for ${ticket.id}`);
+  saveState();
+}
+
+function downloadVisibleLogs() {
+  const header = "Date,Actor,Action,Details";
+  const rows = filteredActivityLogs().map((log) => [log.at, personName(log.actorId), log.action, log.details].map(csvEscape).join(","));
+  downloadText("activity-logs.csv", [header, ...rows].join("\n"));
+}
+
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function logActivity(actorId, action, details, persist = true) {
+  state.activityLogs.push({ id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, at: nowText(), actorId, action, details });
+  if (persist) saveState();
+}
+
+function addTicketHistory(ticket, action) {
+  ticket.history.push(historyItem(nowText(), currentUser().id, action));
+}
+
+function populateSelect(id, values, selected = values[0]) {
+  byId(id).innerHTML = values.map((value) => `<option value="${value}">${titleCase(value)}</option>`).join("");
+  byId(id).value = values.includes(selected) ? selected : values[0];
+}
+
+function personById(id) {
+  return state.people.find((person) => person.id === id) || null;
+}
+
+function personByName(name) {
+  return state.people.find((person) => fullName(person) === name) || null;
+}
+
+function personByNameFromList(name, people) {
+  return (people || []).find((person) => fullName(person) === name) || null;
+}
+
+function personName(id, fallback = "Unknown") {
+  if (!id) return fallback;
+  const person = personById(id);
+  return person ? fullName(person) : fallback;
+}
+
+function fullName(person) {
+  return person ? `${person.firstName} ${person.lastName}`.trim() : "";
+}
+
+function allowedRoleKeys() {
+  return currentRole() === "super_admin" ? Object.keys(roles) : ["admin", "team_lead", "user"];
+}
+
+function roleKeyFromLabel(label) {
+  return Object.entries(roles).find(([, role]) => role.label === label)?.[0] || "user";
+}
+
+function isTreated(ticket) {
+  return ["Resolved", "Closed"].includes(ticket.status);
+}
+
+function isLate(ticket) {
+  return !isTreated(ticket) && new Date(ticket.dueAt.replace(" ", "T")) < new Date();
+}
+
+function countdownLabel(ticket) {
+  if (isTreated(ticket)) return "Treated";
+  const remaining = new Date(ticket.dueAt.replace(" ", "T")).getTime() - Date.now();
+  if (remaining <= 0) return "Late";
+  const hours = Math.floor(remaining / 3600000);
+  const minutes = Math.floor((remaining % 3600000) / 60000);
+  const seconds = Math.floor((remaining % 60000) / 1000);
+  return `${String(hours).padStart(2, "0")}h ${String(minutes).padStart(2, "0")}m ${String(seconds).padStart(2, "0")}s`;
+}
+
+function priorityClass(priority) {
+  return `priority-${priority.toLowerCase()}`;
+}
+
+function addHours(value, hours) {
+  const date = new Date(value.replace(" ", "T"));
+  date.setHours(date.getHours() + hours);
+  return formatDateTime(date);
+}
+
+function nowText() {
+  return formatDateTime(appNow());
+}
+
+function appNow() {
+  const settings = state.timeSettings || defaultState.timeSettings;
+  if (!settings.manualEnabled || !settings.manualDateTime) return new Date();
+  const manualStart = new Date(settings.manualDateTime);
+  if (Number.isNaN(manualStart.getTime())) return new Date();
+  const setAt = settings.manualSetAt ? new Date(settings.manualSetAt) : new Date();
+  const elapsed = Date.now() - setAt.getTime();
+  return new Date(manualStart.getTime() + Math.max(0, elapsed));
+}
+
+function formatDateTime(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function nextNumericId(ids) {
+  return Math.max(...ids.map((id) => Number(String(id).split("-")[1]) || 0), 0) + 1;
+}
+
+function ticketHistoryText(ticket) {
+  return [`${ticket.id} - ${ticket.title}`, "", ...ticket.history.map((item) => `${item.at} | ${personName(item.actorId)} | ${item.action}`)].join("\n");
+}
+
+function csvEscape(value) {
+  return `"${String(value || "").replaceAll('"', '""')}"`;
+}
+
+function titleCase(value) {
+  return String(value).replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function normalizeHeader(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function emptyState(message) {
+  return `<div class="activity-item"><span class="meta">${message}</span></div>`;
+}
+
+function notify(message) {
+  alert(message);
+}
+
+init();

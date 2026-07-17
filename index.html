@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BuyBetter Service Desk</title>
+    <link rel="icon" type="image/png" href="assets/buybetter-logo.png" />
+    <link rel="apple-touch-icon" href="assets/buybetter-logo.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main id="loginScreen" class="login-screen">
+      <section class="login-card">
+        <img class="login-logo" src="assets/buybetter-logo.png" alt="BuyBetter logo" />
+        <div>
+          <p class="eyebrow">In-house support portal</p>
+          <h1>BuyBetter Service Desk</h1>
+          <p class="login-copy">Sign in with your office account to raise, assign, and resolve internal support tickets.</p>
+        </div>
+        <label>Username<input id="loginUsername" autocomplete="username" /></label>
+        <label>Password<input id="loginPassword" type="password" autocomplete="current-password" /></label>
+        <div class="login-options">
+          <label class="inline-check"><input id="rememberMe" type="checkbox" />Remember me</label>
+          <button id="forgotPassword" class="text-action" type="button">Forgot password?</button>
+        </div>
+        <p id="loginError" class="login-error" role="alert"></p>
+        <button id="loginButton" class="primary-action" type="button" data-tooltip="Sign in to your BuyBetter service desk account.">Sign In</button>
+        <div class="demo-users" id="demoUsers"></div>
+      </section>
+    </main>
+
+    <div id="appShell" class="app-shell is-hidden">
+      <aside class="sidebar" aria-label="Main navigation">
+        <div class="brand">
+          <img class="brand-logo" src="assets/buybetter-logo.png" alt="BuyBetter logo" />
+          <div>
+            <strong>BuyBetter Desk</strong>
+            <span>Service Management</span>
+          </div>
+        </div>
+
+        <div class="signed-in-card">
+          <span>Signed in as</span>
+          <strong id="signedInName">-</strong>
+          <small id="signedInRole">-</small>
+        </div>
+
+        <nav id="nav" class="nav"></nav>
+        <button id="logoutButton" class="logout-button" type="button">Sign Out</button>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p id="eyebrow" class="eyebrow">Service Desk</p>
+            <h1 id="pageTitle">Dashboard</h1>
+          </div>
+          <div class="topbar-actions">
+            <div class="notification-wrap">
+              <button id="notificationBell" class="notification-bell" type="button" aria-label="Notifications" aria-expanded="false" data-tooltip="Show unattended ticket notifications.">
+                <span aria-hidden="true">&#128276;</span>
+                <strong id="notificationCount" class="notification-count is-hidden">0</strong>
+              </button>
+              <div id="notificationDropdown" class="notification-dropdown is-hidden" role="menu" aria-label="Notifications"></div>
+            </div>
+            <button id="newTicketTop" class="primary-action" type="button" data-tooltip="Create a new internal support ticket.">+ New Ticket</button>
+            <button id="resetDemo" class="quiet-action" type="button" data-tooltip="Restore the sample users, tickets, logs, and settings.">Reset Demo Data</button>
+          </div>
+        </header>
+
+        <section id="view-dashboard" class="view active-view" aria-label="Dashboard">
+          <div id="dashboardClock" class="dashboard-clock"></div>
+          <div id="metricGrid" class="metric-grid"></div>
+          <div class="dashboard-layout">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>My Work Queue</h2>
+                <button class="text-action" data-view-jump="tickets" type="button" data-tooltip="Open the complete ticket list.">View all</button>
+              </div>
+              <div id="workQueue" class="queue-list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Activity & SLA Watch</h2>
+                <span id="slaHealth" class="status-pill"></span>
+              </div>
+              <div id="activityFeed" class="activity-feed"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-tickets" class="view" aria-label="Tickets">
+          <div class="toolbar">
+            <div class="segmented" id="ticketFilters"></div>
+            <label class="search-box">
+              <span>Search</span>
+              <input id="ticketSearch" type="search" placeholder="Ticket, requester, category..." />
+            </label>
+          </div>
+          <div class="tickets-layout">
+            <section class="panel table-panel">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ticket</th>
+                    <th>Requester</th>
+                    <th>Category</th>
+                    <th>Priority</th>
+                    <th>Assigned</th>
+                    <th>SLA</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="ticketRows"></tbody>
+              </table>
+            </section>
+            <aside class="panel detail-panel">
+              <div id="ticketDetail"></div>
+            </aside>
+          </div>
+        </section>
+
+        <section id="view-assets" class="view" aria-label="Asset register">
+          <div id="assetMetricGrid" class="metric-grid"></div>
+          <div class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Asset Register</h2>
+                <p class="meta">Devices, assignment status, condition, and user history.</p>
+              </div>
+              <div class="asset-actions">
+                <button id="addAsset" class="secondary-action" type="button" data-tooltip="Add a single asset to the register.">+ Add Asset</button>
+                <button id="bulkUploadAssets" class="secondary-action" type="button" data-tooltip="Bulk upload assets from an Excel workbook, CSV, or TSV file.">Bulk Upload</button>
+                <button id="downloadAssets" class="primary-action" type="button" data-tooltip="Download the complete asset register as a CSV file.">Download Register</button>
+                <button id="customizeAssetCounters" class="quiet-action" type="button" data-tooltip="Choose extra device types to show as counters.">Customize Counters</button>
+                <input id="assetUploadInput" class="is-hidden" type="file" accept=".xlsx,.csv,.tsv,.txt" />
+              </div>
+            </div>
+            <div class="asset-table-wrap">
+              <table class="asset-table">
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Brand/Model</th>
+                    <th>Serial Number</th>
+                    <th>OS</th>
+                    <th>Status</th>
+                    <th>Condition</th>
+                    <th>Remark</th>
+                    <th>Current User</th>
+                    <th>Assigned Date</th>
+                    <th>Returned Date</th>
+                    <th>Action</th>
+                    <th>Asset User History</th>
+                  </tr>
+                </thead>
+                <tbody id="assetRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-users" class="view" aria-label="People">
+          <div class="panel">
+            <div class="panel-heading">
+              <h2>People & Hierarchy</h2>
+              <div class="people-actions">
+                <label class="compact-select">View<select id="peopleViewMode">
+                  <option value="tiles">Tiles</option>
+                  <option value="list">List</option>
+                  <option value="details">Details</option>
+                  <option value="icons">Icons</option>
+                  <option value="content">Content</option>
+                </select></label>
+                <button id="bulkUploadPeople" class="secondary-action" type="button" data-tooltip="Bulk upload users from an Excel workbook, CSV, or TSV file.">Bulk Upload</button>
+                <button id="addUser" class="secondary-action" type="button" data-tooltip="Create a new employee login profile.">+ Add User</button>
+                <input id="peopleUploadInput" class="is-hidden" type="file" accept=".xlsx,.csv,.tsv,.txt" />
+              </div>
+            </div>
+            <div id="peopleGrid" class="people-grid"></div>
+            <aside id="peopleDetailLayer" class="people-detail-layer is-hidden" aria-label="People details layer">
+              <button id="closePeopleDetail" class="icon-button detail-close" type="button" aria-label="Close people details">x</button>
+              <div id="peopleDetailContent" class="people-detail-content"></div>
+            </aside>
+          </div>
+        </section>
+
+        <section id="view-knowledge" class="view" aria-label="Knowledge base">
+          <div class="panel">
+            <div class="panel-heading">
+              <h2>Knowledge Base</h2>
+              <button id="addArticle" class="secondary-action" type="button" data-tooltip="Create a knowledge base article placeholder.">+ Article</button>
+            </div>
+            <div class="knowledge-layout">
+              <div id="articleList" class="article-list knowledge-topic-list"></div>
+              <article id="articleDetail" class="knowledge-detail"></article>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-settings" class="view" aria-label="Settings">
+          <div class="settings-grid">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Ticket Customization</h2>
+                <button id="addLookup" class="secondary-action" type="button" data-tooltip="Add a ticket dropdown option such as a team, priority, or status.">+ Add Option</button>
+              </div>
+              <div id="lookupList" class="lookup-list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Role Access</h2>
+                <span class="hint">Editable by Super Admin/Admin</span>
+              </div>
+              <div id="roleMatrix" class="role-matrix"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Email Notifications</h2>
+                <span class="hint">SMTP setup</span>
+              </div>
+              <div class="email-settings">
+                <label class="inline-check"><input id="emailEnabled" type="checkbox" />Enable email notifications</label>
+                <div class="form-grid">
+                  <label>SMTP host<input id="smtpHost" placeholder="smtp.office365.com" /></label>
+                  <label>SMTP port<input id="smtpPort" type="number" min="1" placeholder="587" /></label>
+                  <label>Sender name<input id="senderName" placeholder="BuyBetter Service Desk" /></label>
+                  <label>Sender email<input id="senderEmail" type="email" placeholder="servicedesk@buybetter.local" /></label>
+                  <label class="wide">Notification recipients<textarea id="notificationRecipients" placeholder="support@buybetter.local, admin@buybetter.local"></textarea></label>
+                </div>
+                <div class="notification-options">
+                  <label class="inline-check"><input id="emailNewTicket" type="checkbox" />New tickets</label>
+                  <label class="inline-check"><input id="emailLateTicket" type="checkbox" />Late tickets</label>
+                  <label class="inline-check"><input id="emailAssignedTicket" type="checkbox" />Ticket assignments</label>
+                  <label class="inline-check"><input id="soundEnabled" type="checkbox" />Play Chim sound</label>
+                </div>
+                <div class="dialog-actions">
+                  <button id="playChim" class="secondary-action" type="button" data-tooltip="Preview the Chim notification sound.">Play Chim</button>
+                  <button id="testEmailSetup" class="secondary-action" type="button" data-tooltip="Check that required email setup fields are filled.">Test Setup</button>
+                  <button id="saveEmailSettings" class="primary-action" type="button" data-tooltip="Save email notification settings.">Save Email Setup</button>
+                </div>
+                <p id="emailSetupStatus" class="meta"></p>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Time & Date</h2>
+                <span class="hint">Admin controlled</span>
+              </div>
+              <div class="form-grid">
+                <label>Time zone<select id="timeZoneSelect"></select></label>
+                <label>Date and time<input id="manualDateTime" type="datetime-local" /></label>
+                <label class="inline-check"><input id="manualTimeEnabled" type="checkbox" />Use custom time</label>
+              </div>
+              <div class="dialog-actions">
+                <button id="resetTimeSettings" class="secondary-action" type="button" data-tooltip="Return dashboards to device time.">Use Device Time</button>
+                <button id="saveTimeSettings" class="primary-action" type="button" data-tooltip="Save dashboard time and timezone settings.">Save Time Settings</button>
+              </div>
+              <p id="timeSettingsStatus" class="meta"></p>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-backend" class="view" aria-label="Backend dashboard">
+          <div id="backendClock" class="dashboard-clock"></div>
+          <div id="backendMetrics" class="metric-grid"></div>
+          <div class="backend-layout">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Activity Logs</h2>
+                <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
+              </div>
+              <div class="activity-log-filters">
+                <label class="wide">Search activity logs<input id="activitySearch" placeholder="Search by detail, user, activity, or time" /></label>
+                <label>Status<select id="activityStatusFilter"></select></label>
+                <label>Activity<select id="activityActionFilter"></select></label>
+                <label>User<select id="activityUserFilter"></select></label>
+                <label>From<input id="activityDateFrom" type="datetime-local" /></label>
+                <label>To<input id="activityDateTo" type="datetime-local" /></label>
+              </div>
+              <div id="activityLogList" class="activity-log-list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Activity Details</h2>
+                <span class="hint">Click a log to inspect it</span>
+              </div>
+              <div id="activityLogDetail" class="activity-log-detail"></div>
+            </section>
+          </div>
+          <section class="panel operations-summary-panel">
+            <div class="panel-heading">
+              <h2>Operations Summary</h2>
+              <span class="hint">Admin backend view</span>
+            </div>
+            <div id="operationsSummary" class="article-list operations-summary-list"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="ticketDialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-heading">
+          <h2 id="ticketDialogTitle">New Ticket</h2>
+          <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+        </div>
+        <div class="form-grid">
+          <label class="wide">Title<input id="ticketTitle" required /></label>
+          <label class="wide">Description<textarea id="ticketDescription" required></textarea></label>
+          <label>Category<select id="ticketCategory"></select></label>
+          <label>Priority<select id="ticketPriority"></select></label>
+          <label>Impact<select id="ticketImpact"></select></label>
+          <label>Urgency<select id="ticketUrgency"></select></label>
+          <label>Team<select id="ticketTeam"></select></label>
+          <label>Channel<select id="ticketChannel"></select></label>
+        </div>
+        <div class="dialog-actions">
+          <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+          <button id="saveTicket" class="primary-action" value="default" type="button" data-tooltip="Save this request and start the 24-hour treatment timer.">Submit Ticket</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="userDialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-heading">
+          <h2 id="userDialogTitle">User Profile</h2>
+          <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+        </div>
+        <div class="form-grid">
+          <label>First name<input id="userFirstName" required /></label>
+          <label>Last name<input id="userLastName" required /></label>
+          <label class="wide">Email<input id="userEmail" type="email" required /></label>
+          <label>Department<input id="userDepartment" required /></label>
+          <label>Role<select id="userRole"></select></label>
+          <label>Username<input id="userUsername" required /></label>
+          <label>Team<select id="userTeam"></select></label>
+          <label>Team Lead<select id="userLead"></select></label>
+          <label class="wide">Password<input id="userPassword" type="password" /></label>
+        </div>
+        <div class="dialog-actions">
+          <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+          <button id="saveUser" class="primary-action" type="button" data-tooltip="Save this employee profile and login access.">Save Profile</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="assetDialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-heading">
+          <h2 id="assetDialogTitle">Asset</h2>
+          <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+        </div>
+        <div class="form-grid">
+          <label>Device<input id="assetDevice" placeholder="Laptop, Mobile Phone, POS" required /></label>
+          <label>Brand/Model<input id="assetBrandModel" required /></label>
+          <label>Serial Number<input id="assetSerialNumber" required /></label>
+          <label>OS<input id="assetOs" /></label>
+          <label>Status<select id="assetStatus"><option>assigned</option><option>unassigned</option></select></label>
+          <label>Condition<select id="assetCondition"><option>good</option><option>fair</option><option>faulty</option><option>missing</option></select></label>
+          <label>Current User<input id="assetCurrentUser" /></label>
+          <label>Assigned Date<input id="assetAssignedDate" type="date" /></label>
+          <label>Returned Date<input id="assetReturnedDate" type="date" /></label>
+          <label class="wide">Remark<textarea id="assetRemark"></textarea></label>
+          <label class="wide">Asset User History<textarea id="assetHistory" placeholder="One history entry per line"></textarea></label>
+        </div>
+        <div class="dialog-actions">
+          <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+          <button id="saveAsset" class="primary-action" type="button" data-tooltip="Save asset register changes.">Save Asset</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="historyDialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-heading">
+          <h2 id="historyDialogTitle">Ticket History</h2>
+          <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
+        <div class="dialog-actions">
+          <button class="quiet-action" value="cancel" type="submit" formnovalidate>Close</button>
+          <button id="editHistory" class="secondary-action" type="button" data-tooltip="Super Admin can edit the selected ticket history.">Edit History</button>
+          <button id="downloadHistory" class="primary-action" type="button" data-tooltip="Download this ticket's full history as a text file.">Download History</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="lookupDialog">
+      <form method="dialog" class="dialog-card small-dialog">
+        <div class="dialog-heading">
+          <h2>Add Custom Option</h2>
+          <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+        </div>
+        <label>Option type<select id="lookupKind"></select></label>
+        <label>Value<input id="lookupValue" /></label>
+        <div class="dialog-actions">
+          <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+          <button id="saveLookup" class="primary-action" type="button">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="app.js"></script>
+  </body>
+</html>
