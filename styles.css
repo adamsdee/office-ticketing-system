@@ -306,10 +306,19 @@ h2 {
 
 .people-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 8px;
   align-items: center;
+}
+
+.people-actions .compact-search {
+  flex: 0 1 280px;
+}
+
+.people-actions .compact-select,
+.people-actions > button {
+  flex: 0 0 auto;
 }
 
 .knowledge-actions {
@@ -1192,8 +1201,9 @@ tbody tr.selected {
 }
 
 .people-view-list .person-card {
-  grid-template-columns: auto minmax(180px, 1fr) minmax(220px, 1.2fr) auto;
+  grid-template-columns: auto minmax(160px, 0.7fr) minmax(220px, 1fr) minmax(220px, auto);
   align-items: center;
+  column-gap: 14px;
 }
 
 .people-view-list .person-card-title {
@@ -1202,6 +1212,10 @@ tbody tr.selected {
 
 .people-view-list .person-card-content {
   margin: 0;
+}
+
+.people-view-list .person-card-actions {
+  grid-column: 1 / -1;
 }
 
 .people-view-icons {
@@ -1220,6 +1234,28 @@ tbody tr.selected {
 
 .people-view-content .person-card {
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
+}
+
+.people-view-content .person-card-title,
+.people-view-content .person-card > .meta,
+.people-view-content .person-card-content {
+  grid-column: 2;
+}
+
+.people-view-content .person-card > .meta {
+  grid-row: 2;
+  margin: -2px 0 8px;
+}
+
+.people-view-content .person-card-content {
+  grid-row: 3;
+  margin: 0;
+}
+
+.people-view-content .person-card-actions {
+  grid-column: 1 / -1;
 }
 
 .people-detail-layer {
@@ -1546,6 +1582,7 @@ dialog::backdrop {
   }
 
   .people-actions {
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 
