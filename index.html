@@ -270,13 +270,22 @@
                 <h2>Activity Logs</h2>
                 <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
               </div>
-              <div class="activity-log-filters">
-                <label class="wide">Search activity logs<input id="activitySearch" placeholder="Search by detail, user, activity, or time" /></label>
-                <label>Status<select id="activityStatusFilter"></select></label>
-                <label>Activity<select id="activityActionFilter"></select></label>
-                <label>User<select id="activityUserFilter"></select></label>
-                <label>From<input id="activityDateFrom" type="datetime-local" /></label>
-                <label>To<input id="activityDateTo" type="datetime-local" /></label>
+              <div class="activity-log-searchbar">
+                <input id="activitySearch" placeholder="Search activity logs" aria-label="Search activity logs" />
+                <div class="activity-filter-menu">
+                  <button id="activityFilterToggle" class="secondary-action filter-toggle" type="button" data-tooltip="Show activity log filters.">Filter ▾</button>
+                  <div id="activityFilterDropdown" class="activity-filter-dropdown is-hidden">
+                    <label>Status<select id="activityStatusFilter"></select></label>
+                    <label>Activity<select id="activityActionFilter"></select></label>
+                    <label>User<select id="activityUserFilter"></select></label>
+                    <div class="date-filter-pair">
+                      <label>From<input id="activityDateFrom" type="datetime-local" /></label>
+                      <label>To<input id="activityDateTo" type="datetime-local" /></label>
+                    </div>
+                    <button id="applyActivityFilters" class="primary-action" type="button" data-tooltip="Apply selected filters.">OK</button>
+                  </div>
+                </div>
+                <button id="activitySearchButton" class="primary-action" type="button" data-tooltip="Search activity logs.">Search</button>
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
             </section>

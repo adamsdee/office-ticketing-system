@@ -644,20 +644,17 @@ function bindEvents() {
     return notify("Knowledge article editor is ready for backend connection.");
   });
   byId("downloadLogs").addEventListener("click", downloadVisibleLogs);
-  [
-    ["activitySearch", "search", "input"],
-    ["activityStatusFilter", "status", "change"],
-    ["activityActionFilter", "activity", "change"],
-    ["activityUserFilter", "user", "change"],
-    ["activityDateFrom", "dateFrom", "change"],
-    ["activityDateTo", "dateTo", "change"],
-  ].forEach(([id, key, eventName]) => {
-    byId(id).addEventListener(eventName, () => {
-      state.activityLogFilters[key] = byId(id).value;
-      state.activeActivityLogId = null;
-      renderBackend();
-    });
+  byId("activityFilterToggle").addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleActivityFilterDropdown();
   });
+  byId("activityFilterDropdown").addEventListener("click", (event) => event.stopPropagation());
+  byId("activitySearchButton").addEventListener("click", applyActivitySearch);
+  byId("activitySearch").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") applyActivitySearch();
+  });
+  byId("applyActivityFilters").addEventListener("click", applyActivityFilters);
+  document.addEventListener("click", closeActivityFilterDropdown);
   byId("editHistory").addEventListener("click", editActiveHistory);
   byId("downloadHistory").addEventListener("click", downloadActiveHistory);
   byId("saveEmailSettings").addEventListener("click", saveEmailSettings);
@@ -2163,6 +2160,32 @@ function renderActivityLogFilters(logs) {
   populateFilterSelect("activityActionFilter", [["all", "All Activities"], ...activities.map((action) => [action, formatActionName(action)])], filters.activity);
   const users = uniqueValues(logs.map((log) => log.actorId)).map((id) => [id, personName(id)]).sort((a, b) => a[1].localeCompare(b[1]));
   populateFilterSelect("activityUserFilter", [["all", "All Users"], ...users], filters.user);
+}
+
+function toggleActivityFilterDropdown() {
+  byId("activityFilterDropdown").classList.toggle("is-hidden");
+}
+
+function closeActivityFilterDropdown(event) {
+  if (event?.target?.closest?.(".activity-filter-menu")) return;
+  byId("activityFilterDropdown")?.classList.add("is-hidden");
+}
+
+function applyActivitySearch() {
+  state.activityLogFilters.search = byId("activitySearch").value.trim();
+  state.activeActivityLogId = null;
+  renderBackend();
+}
+
+function applyActivityFilters() {
+  state.activityLogFilters.status = byId("activityStatusFilter").value;
+  state.activityLogFilters.activity = byId("activityActionFilter").value;
+  state.activityLogFilters.user = byId("activityUserFilter").value;
+  state.activityLogFilters.dateFrom = byId("activityDateFrom").value;
+  state.activityLogFilters.dateTo = byId("activityDateTo").value;
+  state.activeActivityLogId = null;
+  closeActivityFilterDropdown();
+  renderBackend();
 }
 
 function populateFilterSelect(id, options, selectedValue) {
