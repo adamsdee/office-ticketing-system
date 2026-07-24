@@ -299,13 +299,23 @@ h2 {
 
 .asset-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
 
 .asset-actions .compact-search {
-  flex: 0 1 280px;
+  flex: 0 1 270px;
+}
+
+.asset-actions > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+#downloadAssets {
+  order: 10;
 }
 
 .people-actions {
@@ -1582,6 +1592,7 @@ dialog::backdrop {
   }
 
   .asset-actions {
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 

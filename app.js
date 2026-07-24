@@ -592,8 +592,17 @@ async function pushStateToBackend() {
 
 function applyRemoteState(remoteState) {
   const userId = currentUser()?.id || sessionStorage.getItem(SESSION_KEY);
+  const localUiState = {
+    assetSearch: state.assetSearch || "",
+    peopleSearch: state.peopleSearch || "",
+    knowledgeSearch: state.knowledgeSearch || "",
+    activityLogFilters: { ...defaultState.activityLogFilters, ...(state.activityLogFilters || {}) },
+  };
   applyingRemoteState = true;
-  state = normalizeState(remoteState);
+  state = {
+    ...normalizeState(remoteState),
+    ...localUiState,
+  };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   applyingRemoteState = false;
     if (userId && state.people.some((person) => person.id === userId && person.active && !person.archived)) {
@@ -675,6 +684,13 @@ function bindEvents() {
   byId("activitySearchButton").addEventListener("click", applyActivitySearch);
   byId("activitySearch").addEventListener("input", () => {
     state.activityLogFilters.search = byId("activitySearch").value.trim();
+  });
+  ["activityStatusFilter", "activityActionFilter", "activityUserFilter"].forEach((id) => {
+    byId(id).addEventListener("change", updateActivityFilterDraft);
+  });
+  ["activityDateFrom", "activityDateTo"].forEach((id) => {
+    byId(id).addEventListener("input", updateActivityFilterDraft);
+    byId(id).addEventListener("change", updateActivityFilterDraft);
   });
   byId("activitySearch").addEventListener("keydown", (event) => {
     if (event.key === "Enter") applyActivitySearch();
@@ -2295,6 +2311,14 @@ function toggleActivityFilterDropdown() {
 function closeActivityFilterDropdown(event) {
   if (event?.target?.closest?.(".activity-filter-menu")) return;
   byId("activityFilterDropdown")?.classList.add("is-hidden");
+}
+
+function updateActivityFilterDraft() {
+  state.activityLogFilters.status = byId("activityStatusFilter").value;
+  state.activityLogFilters.activity = byId("activityActionFilter").value;
+  state.activityLogFilters.user = byId("activityUserFilter").value;
+  state.activityLogFilters.dateFrom = byId("activityDateFrom").value;
+  state.activityLogFilters.dateTo = byId("activityDateTo").value;
 }
 
 function applyActivitySearch() {
