@@ -165,6 +165,7 @@
             <div class="panel-heading">
               <h2>People & Hierarchy</h2>
               <div class="people-actions">
+                <input id="peopleSearch" class="compact-search" type="search" placeholder="Search people" aria-label="Search people" />
                 <label class="compact-select">View<select id="peopleViewMode">
                   <option value="tiles">Tiles</option>
                   <option value="list">List</option>
@@ -189,7 +190,13 @@
           <div class="panel">
             <div class="panel-heading">
               <h2>Knowledge Base</h2>
-              <button id="addArticle" class="secondary-action" type="button" data-tooltip="Create a knowledge base article placeholder.">+ Article</button>
+              <div class="knowledge-actions">
+                <div class="keyword-search">
+                  <input id="knowledgeSearch" class="compact-search" type="search" placeholder="Search knowledge base" aria-label="Search knowledge base" autocomplete="off" />
+                  <div id="knowledgeSuggestions" class="keyword-suggestions is-hidden" role="listbox" aria-label="Knowledge keyword suggestions"></div>
+                </div>
+                <button id="addArticle" class="secondary-action" type="button" data-tooltip="Create a knowledge base article placeholder.">+ Article</button>
+              </div>
             </div>
             <div class="knowledge-layout">
               <div id="articleList" class="article-list knowledge-topic-list"></div>

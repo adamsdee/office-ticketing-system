@@ -61,6 +61,8 @@ const defaultState = {
   activeArticleTitle: "How to request software access",
   activePersonId: null,
   peopleViewMode: "tiles",
+  peopleSearch: "",
+  knowledgeSearch: "",
   ticketFilter: "all",
   editingUserId: null,
   editingAssetId: null,
@@ -627,6 +629,10 @@ function bindEvents() {
   byId("saveUser").addEventListener("click", saveUserProfile);
   byId("bulkUploadPeople").addEventListener("click", () => byId("peopleUploadInput").click());
   byId("peopleUploadInput").addEventListener("change", importPeopleRegister);
+  byId("peopleSearch").addEventListener("input", () => {
+    state.peopleSearch = byId("peopleSearch").value.trim();
+    renderPeople();
+  });
   byId("peopleViewMode").addEventListener("change", () => {
     state.peopleViewMode = byId("peopleViewMode").value;
     saveState();
@@ -643,6 +649,18 @@ function bindEvents() {
     if (!canManage()) return notify("Only Super Admin and Admin can add FAQ articles.");
     return notify("Knowledge article editor is ready for backend connection.");
   });
+  byId("knowledgeSearch").addEventListener("input", () => {
+    state.knowledgeSearch = byId("knowledgeSearch").value.trim();
+    renderKnowledge();
+  });
+  byId("knowledgeSearch").addEventListener("focus", renderKnowledgeSuggestions);
+  byId("knowledgeSuggestions").addEventListener("click", (event) => {
+    const suggestion = event.target.closest("[data-knowledge-suggestion]");
+    if (!suggestion) return;
+    state.knowledgeSearch = suggestion.dataset.knowledgeSuggestion;
+    renderKnowledge();
+  });
+  document.addEventListener("click", closeKnowledgeSuggestionsFromOutside);
   byId("downloadLogs").addEventListener("click", downloadVisibleLogs);
   byId("activityFilterToggle").addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1560,8 +1578,10 @@ function isDeviceType(asset, deviceType) {
 }
 
 function renderPeople() {
-  const people = visiblePeople();
+  const query = (state.peopleSearch || "").toLowerCase();
+  const people = visiblePeople().filter((person) => personMatchesSearch(person, query));
   const mode = state.peopleViewMode || "tiles";
+  byId("peopleSearch").value = state.peopleSearch || "";
   byId("peopleViewMode").value = mode;
   byId("addUser").hidden = !canManage();
   byId("bulkUploadPeople").hidden = !canManage();
@@ -1617,6 +1637,22 @@ function renderPeople() {
   byId("peopleGrid").querySelectorAll("[data-delete-user]").forEach((button) => button.addEventListener("click", () => deleteUser(button.dataset.deleteUser)));
   if (state.activePersonId && canViewPersonDetail(state.activePersonId)) renderPeopleDetailLayer();
   else closePeopleDetailLayer(false);
+}
+
+function personMatchesSearch(person, query) {
+  if (!query) return true;
+  return [
+    fullName(person),
+    person.email,
+    person.username,
+    person.department,
+    person.team,
+    roles[person.role]?.label,
+    person.leadId ? personName(person.leadId) : "",
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(query);
 }
 
 function personInitials(person) {
@@ -1944,21 +1980,65 @@ function deleteUser(userId) {
 
 function renderKnowledge() {
   byId("addArticle").hidden = !canManage();
+  byId("knowledgeSearch").value = state.knowledgeSearch || "";
+  const query = (state.knowledgeSearch || "").toLowerCase();
   const articles = state.articles.map(normalizeArticle);
-  const selected = articles.find((article) => article.title === state.activeArticleTitle) || articles[0];
+  const visibleArticles = articles.filter((article) => knowledgeArticleMatchesSearch(article, query));
+  const selected = visibleArticles.find((article) => article.title === state.activeArticleTitle) || visibleArticles[0];
   state.activeArticleTitle = selected?.title || "";
-  byId("articleList").innerHTML = articles
+  byId("articleList").innerHTML = visibleArticles
     .map(
       (article, index) => `<button class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""}" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${article.title}</strong><p class="meta">${article.category} | ${article.visibility}</p></button>`,
     )
-    .join("") || emptyState("No knowledge articles yet.");
+    .join("") || emptyState(query ? "No article matched that keyword." : "No knowledge articles yet.");
   byId("articleDetail").innerHTML = selected ? knowledgeArticleDetail(selected) : emptyState("Select an article to view its content.");
   byId("articleList").querySelectorAll("[data-article-index]").forEach((button) => {
     button.addEventListener("click", () => {
-      state.activeArticleTitle = articles[Number(button.dataset.articleIndex)]?.title || "";
+      state.activeArticleTitle = visibleArticles[Number(button.dataset.articleIndex)]?.title || "";
       renderKnowledge();
     });
   });
+  renderKnowledgeSuggestions();
+}
+
+function knowledgeArticleMatchesSearch(article, query) {
+  if (!query) return true;
+  return knowledgeSearchText(article).includes(query);
+}
+
+function knowledgeSearchText(article) {
+  return [article.title, article.category, article.visibility, article.content].join(" ").toLowerCase();
+}
+
+function knowledgeKeywordSuggestions(query = state.knowledgeSearch || "") {
+  const term = query.toLowerCase().trim();
+  if (!term) return [];
+  const suggestions = new Map();
+  state.articles.map(normalizeArticle).forEach((article) => {
+    [article.title, article.category, article.visibility, ...String(article.content || "").split(/[^a-z0-9]+/i)]
+      .map((item) => String(item || "").trim())
+      .filter((item) => item.length >= 3 && item.toLowerCase().includes(term))
+      .slice(0, 8)
+      .forEach((item) => suggestions.set(item.toLowerCase(), item));
+  });
+  return [...suggestions.values()].slice(0, 6);
+}
+
+function renderKnowledgeSuggestions() {
+  const box = byId("knowledgeSuggestions");
+  const suggestions = knowledgeKeywordSuggestions();
+  if (!suggestions.length || document.activeElement !== byId("knowledgeSearch")) {
+    box.classList.add("is-hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = suggestions.map((item) => `<button type="button" data-knowledge-suggestion="${escapeAttribute(item)}">${escapeHtml(item)}</button>`).join("");
+  box.classList.remove("is-hidden");
+}
+
+function closeKnowledgeSuggestionsFromOutside(event) {
+  if (event?.target?.closest?.(".keyword-search")) return;
+  byId("knowledgeSuggestions")?.classList.add("is-hidden");
 }
 
 function normalizeArticle(article) {
@@ -1984,6 +2064,19 @@ function paragraphsFromText(text) {
     .split(/\n{2,}/)
     .map((paragraph) => `<p>${paragraph.trim()}</p>`)
     .join("");
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeAttribute(value) {
+  return escapeHtml(value);
 }
 
 function renderSettings() {
