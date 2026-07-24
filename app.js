@@ -60,6 +60,7 @@ const defaultState = {
   activeTicketId: "TK-1004",
   activeArticleTitle: "How to request software access",
   activePersonId: null,
+  assetSearch: "",
   peopleViewMode: "tiles",
   peopleSearch: "",
   knowledgeSearch: "",
@@ -619,6 +620,10 @@ function bindEvents() {
   byId("saveTicket").addEventListener("click", saveTicket);
   byId("addAsset").addEventListener("click", openCreateAssetDialog);
   byId("saveAsset").addEventListener("click", saveAsset);
+  byId("assetSearch").addEventListener("input", () => {
+    state.assetSearch = byId("assetSearch").value.trim();
+    renderAssets();
+  });
   byId("bulkUploadAssets").addEventListener("click", () => byId("assetUploadInput").click());
   byId("assetUploadInput").addEventListener("change", importAssetRegister);
   byId("downloadAssets").addEventListener("click", downloadAssetRegister);
@@ -668,6 +673,9 @@ function bindEvents() {
   });
   byId("activityFilterDropdown").addEventListener("click", (event) => event.stopPropagation());
   byId("activitySearchButton").addEventListener("click", applyActivitySearch);
+  byId("activitySearch").addEventListener("input", () => {
+    state.activityLogFilters.search = byId("activitySearch").value.trim();
+  });
   byId("activitySearch").addEventListener("keydown", (event) => {
     if (event.key === "Enter") applyActivitySearch();
   });
@@ -1160,8 +1168,11 @@ function canCommentOnTicket(ticket) {
 function renderAssets() {
   if (!canManage()) return;
   renderAssetCounters();
+  const query = (state.assetSearch || "").toLowerCase();
+  const assets = state.assets.filter((asset) => assetMatchesSearch(asset, query));
+  byId("assetSearch").value = state.assetSearch || "";
   byId("assetRows").innerHTML =
-    state.assets
+    assets
       .map(
         (asset) => `<tr class="${asset.archived ? "archived-asset-row" : ""}">
           <td><strong>${asset.device}</strong></td>
@@ -1188,7 +1199,7 @@ function renderAssets() {
           <td>${asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-"}</td>
         </tr>`,
       )
-      .join("") || `<tr><td colspan="12">${emptyState("No assets have been added.")}</td></tr>`;
+      .join("") || `<tr><td colspan="12">${emptyState(query ? "No asset matched that search." : "No assets have been added.")}</td></tr>`;
   byId("assetRows").querySelectorAll("[data-asset-action]").forEach((button) => {
     button.addEventListener("click", () => handleAssetAction(button.dataset.assetAction, button.dataset.assetId));
   });
@@ -1198,6 +1209,28 @@ function renderAssets() {
       updateAssetMenuState(menu.open ? menu : null);
     });
   });
+}
+
+function assetMatchesSearch(asset, query) {
+  if (!query) return true;
+  return [
+    asset.device,
+    asset.brandModel,
+    asset.serialNumber,
+    asset.os,
+    asset.status,
+    titleCase(asset.status),
+    asset.condition,
+    titleCase(asset.condition),
+    asset.remark,
+    asset.currentUser,
+    asset.assignedDate,
+    asset.returnedDate,
+    asset.history.map((item) => `${item.at} ${item.user || ""} ${item.action}`).join(" "),
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(query);
 }
 
 function renderAssetCounters() {

@@ -304,6 +304,10 @@ h2 {
   gap: 8px;
 }
 
+.asset-actions .compact-search {
+  flex: 0 1 280px;
+}
+
 .people-actions {
   display: flex;
   flex-wrap: nowrap;
