@@ -542,7 +542,7 @@ function scopedTickets() {
   if (user.role === "user") tickets = tickets.filter((ticket) => ticket.requesterId === user.id);
   if (user.role === "team_lead") {
     const memberIds = teamMemberIdsForLead(user.id);
-    tickets = tickets.filter((ticket) => memberIds.includes(ticket.requesterId) || ticket.assignedToId === user.id);
+    tickets = tickets.filter((ticket) => ticket.requesterId === user.id || memberIds.includes(ticket.requesterId) || ticket.assignedToId === user.id);
   }
   return tickets;
 }
