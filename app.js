@@ -3,6 +3,7 @@ const LEGACY_STORAGE_KEY = "buyBetterDeskState.v2";
 const SESSION_KEY = "buyBetterDeskCurrentUser.v1";
 const REMEMBER_KEY = "buyBetterDeskRememberedUsername.v1";
 const TREATMENT_HOURS = 24;
+const REOPEN_HOURS = 24;
 const API_BASE = "";
 const SYNC_INTERVAL_MS = 3000;
 const TIME_ZONES = [
@@ -102,7 +103,7 @@ const defaultState = {
     impact: ["High", "Medium", "Low"],
     urgency: ["High", "Medium", "Low"],
     channel: ["Portal", "Email", "Phone", "Walk-in", "Teams"],
-    status: ["Open", "In Progress", "Waiting for User", "Resolved", "Closed"],
+    status: ["Open", "In Progress", "Waiting for User", "Resolved", "Reopened", "Closed"],
     team: ["IT Support", "Infrastructure", "Applications", "Facilities", "HR Services", "Finance", "Operations"],
     department: ["Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"],
   },
@@ -291,10 +292,24 @@ function makePerson(id, username, password, firstName, lastName, role, departmen
 }
 
 function makeTicket(ticket) {
+  const createdAt = ticket.createdAt || nowText();
+  const status = ticket.status || "Open";
+  const resolvedAt = ticket.resolvedAt || (status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
   return {
     ...ticket,
-    dueAt: addHours(ticket.createdAt, TREATMENT_HOURS),
-    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(ticket.status) ? ticket.dueAt : ""),
+    createdAt,
+    status,
+    dueAt: ticket.dueAt || addHours(createdAt, TREATMENT_HOURS),
+    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(status) ? resolvedAt || ticket.dueAt || addHours(createdAt, TREATMENT_HOURS) : ""),
+    resolvedAt,
+    reopenUntil: ticket.reopenUntil || (resolvedAt ? addHours(resolvedAt, REOPEN_HOURS) : ""),
+    closedAt: ticket.closedAt || (status === "Closed" ? ticket.treatedAt || nowText() : ""),
+    slaPaused: ticket.slaPaused === true,
+    slaPausedAt: ticket.slaPausedAt || "",
+    slaPausedBy: ticket.slaPausedBy || "",
+    slaPauseReason: ticket.slaPauseReason || "",
+    slaPausedRemainingMs: Number(ticket.slaPausedRemainingMs || 0),
+    totalPausedMs: Number(ticket.totalPausedMs || 0),
   };
 }
 
@@ -342,10 +357,12 @@ function normalizeState(savedState) {
   ];
   const tickets = (savedState.tickets?.length ? savedState.tickets : base.tickets).map((ticket) => normalizeTicket(ticket, people));
   const assets = (savedState.assets?.length ? savedState.assets : base.assets).map(normalizeAsset);
+  const lookups = { ...base.lookups, ...(savedState.lookups || {}) };
+  lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]);
   return {
     ...base,
     ...savedState,
-    lookups: { ...base.lookups, ...(savedState.lookups || {}) },
+    lookups,
     notificationSettings: { ...base.notificationSettings, ...(savedState.notificationSettings || {}) },
     timeSettings: { ...base.timeSettings, ...(savedState.timeSettings || {}) },
     activityLogFilters: { ...base.activityLogFilters, ...(savedState.activityLogFilters || {}) },
@@ -373,6 +390,7 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
   const createdAt = ticket.createdAt || nowText();
   const requesterId = ticket.requesterId || personByNameFromList(ticket.requester, peopleForLookup)?.id || "U-004";
   const assignedToId = ticket.assignedToId || personByNameFromList(ticket.assignedTo, peopleForLookup)?.id || null;
+  const resolvedAt = ticket.resolvedAt || (ticket.status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
   const history = (ticket.history || []).map((entry) =>
     typeof entry === "string" ? historyItem(ticket.createdAt || nowText(), assignedToId || requesterId, entry) : entry,
   );
@@ -381,8 +399,17 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
     requesterId,
     assignedToId,
     createdAt,
-    dueAt: addHours(createdAt, TREATMENT_HOURS),
+    dueAt: ticket.dueAt || addHours(createdAt, TREATMENT_HOURS),
     treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(ticket.status) ? ticket.updatedAt || ticket.dueAt : ""),
+    resolvedAt,
+    reopenUntil: ticket.reopenUntil || (resolvedAt ? addHours(resolvedAt, REOPEN_HOURS) : ""),
+    closedAt: ticket.closedAt || (ticket.status === "Closed" ? ticket.treatedAt || ticket.updatedAt || "" : ""),
+    slaPaused: ticket.slaPaused === true,
+    slaPausedAt: ticket.slaPausedAt || "",
+    slaPausedBy: ticket.slaPausedBy || "",
+    slaPauseReason: ticket.slaPauseReason || "",
+    slaPausedRemainingMs: Number(ticket.slaPausedRemainingMs || 0),
+    totalPausedMs: Number(ticket.totalPausedMs || 0),
     history,
     comments: ticket.comments || [],
   };
@@ -492,6 +519,7 @@ function parseActivityDate(value) {
 }
 
 function visibleTickets() {
+  processResolvedTicketClosures();
   let tickets = scopedTickets();
   if (state.ticketFilter !== "all") {
     tickets = tickets.filter((ticket) => ticket.status.toLowerCase().replaceAll(" ", "_") === state.ticketFilter);
@@ -504,7 +532,7 @@ function visibleTickets() {
       return `${Object.values(ticket).join(" ")} ${requester} ${assigned}`.toLowerCase().includes(term);
     });
   }
-  return tickets;
+  return tickets.sort(ticketQueueSort);
 }
 
 function scopedTickets() {
@@ -517,6 +545,25 @@ function scopedTickets() {
     tickets = tickets.filter((ticket) => memberIds.includes(ticket.requesterId) || ticket.assignedToId === user.id);
   }
   return tickets;
+}
+
+function ticketQueueSort(a, b) {
+  if (isLate(a) !== isLate(b)) return isLate(a) ? -1 : 1;
+  const activeA = isActiveTicket(a) ? 0 : 1;
+  const activeB = isActiveTicket(b) ? 0 : 1;
+  if (activeA !== activeB) return activeA - activeB;
+  const priorityA = priorityRank(a.priority);
+  const priorityB = priorityRank(b.priority);
+  if (priorityA !== priorityB) return priorityA - priorityB;
+  return dateFromText(a.createdAt).getTime() - dateFromText(b.createdAt).getTime();
+}
+
+function priorityRank(priority) {
+  return { Critical: 0, High: 1, Medium: 2, Low: 3 }[priority] ?? 4;
+}
+
+function isActiveTicket(ticket) {
+  return !["Resolved", "Closed"].includes(ticket.status);
 }
 
 function init() {
@@ -972,7 +1019,7 @@ function renderDashboard() {
 function renderQueueItem(ticket) {
   return `<article class="queue-item" data-queue-ticket="${ticket.id}" tabindex="0" role="button" data-tooltip="Open ${ticket.id} in the ticket detail view.">
     <div><strong>${ticket.title}</strong><div class="meta">${ticket.id} | ${ticket.team} | ${personName(ticket.requesterId)}</div></div>
-    <span class="countdown-pill ${isLate(ticket) ? "late-flag" : ""}">${countdownLabel(ticket)}</span>
+    <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
   </article>`;
 }
 
@@ -996,8 +1043,8 @@ function renderTickets() {
         <td>${ticket.category}</td>
         <td><span class="priority ${priorityClass(ticket.priority)}">${ticket.priority}</span></td>
         <td>${personName(ticket.assignedToId, "Unassigned")}</td>
-        <td><span class="sla ${isLate(ticket) ? "sla-late" : ""}">${countdownLabel(ticket)}</span></td>
-        <td>${ticket.status}${isLate(ticket) ? " | Late" : ""}</td>
+        <td><span class="sla ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span></td>
+        <td>${ticket.status}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
       </tr>`,
     )
     .join("");
@@ -1043,7 +1090,12 @@ function renderTicketDetail() {
     ? `<div class="detail-actions">
         ${allowedStatuses.map((status) => `<button class="secondary-action" type="button" data-status="${status}" data-tooltip="Set this ticket status to ${status}.">${status}</button>`).join("")}
         ${canAssignTicketToSelf(ticket) ? `<button class="quiet-action" type="button" data-assign data-tooltip="Assign this ticket to yourself.">Assign to me</button>` : ""}
+        ${canPauseTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-pause-timer data-tooltip="Pause the 24-hour SLA timer with a required reason.">Pause Timer</button>` : ""}
+        ${canResumeTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-resume-timer data-tooltip="Resume the paused SLA timer.">Resume Timer</button>` : ""}
       </div>`
+    : "";
+  const requesterControls = canReopenTicket(ticket)
+    ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket data-tooltip="Reopen this resolved ticket within the 24-hour confirmation window.">Reopen Ticket</button></div>`
     : "";
   const commentButton = canCommentOnTicket(ticket)
     ? `<button class="secondary-action" type="button" data-comment data-tooltip="Add a comment to this ticket.">Add Comment</button>`
@@ -1053,16 +1105,20 @@ function renderTicketDetail() {
       <span class="status-pill">${ticket.id}</span>
       <h2>${ticket.title}</h2>
       <p>${ticket.description}</p>
-      <span class="countdown-pill ${isLate(ticket) ? "late-flag" : ""}">${countdownLabel(ticket)}</span>
+      <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
     </div>
     <div class="detail-section">
       <p><strong>Requester:</strong> ${personName(ticket.requesterId)}</p>
       <p><strong>Team:</strong> ${ticket.team} | <strong>Assigned:</strong> ${personName(ticket.assignedToId, "Unassigned")}</p>
       <p><strong>Created:</strong> ${ticket.createdAt} | <strong>24-hour deadline:</strong> ${ticket.dueAt}</p>
+      <p><strong>SLA:</strong> ${slaStatusText(ticket)}${ticket.slaPauseReason ? ` | <strong>Pause reason:</strong> ${ticket.slaPauseReason}` : ""}</p>
+      ${ticket.resolvedAt ? `<p><strong>Resolved:</strong> ${ticket.resolvedAt} | <strong>Reopen until:</strong> ${ticket.reopenUntil || "-"}</p>` : ""}
+      ${ticket.closedAt ? `<p><strong>Closed:</strong> ${ticket.closedAt}</p>` : ""}
       <p><strong>Category:</strong> ${ticket.category} | <strong>Channel:</strong> ${ticket.channel}</p>
       <p><strong>Impact:</strong> ${ticket.impact} | <strong>Urgency:</strong> ${ticket.urgency}</p>
     </div>
     ${supportControls}
+    ${requesterControls}
     ${assignmentControls}
     <div class="detail-section">
       <h2>Comments</h2>
@@ -1086,6 +1142,9 @@ function renderTicketDetail() {
   });
   byId("ticketDetail").querySelector("[data-assign]")?.addEventListener("click", () => assignTicket(ticket.id));
   byId("ticketDetail").querySelector("[data-assign-user]")?.addEventListener("click", () => assignTicketToUser(ticket.id));
+  byId("ticketDetail").querySelector("[data-pause-timer]")?.addEventListener("click", () => pauseTicketTimer(ticket.id));
+  byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
+  byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
   byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
 }
@@ -1093,12 +1152,46 @@ function renderTicketDetail() {
 function updateTicketStatus(ticketId, status) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!editableStatusesForTicket(ticket).includes(status)) return notify("You cannot set this status for this ticket.");
-  ticket.status = status;
-  if (["Resolved", "Closed"].includes(status) && !ticket.treatedAt) ticket.treatedAt = nowText();
-  addTicketHistory(ticket, `Status changed to ${status}`);
+  if (status === "Resolved") markTicketResolved(ticket);
+  else if (status === "Closed") markTicketClosed(ticket, "Status changed to Closed");
+  else {
+    ticket.status = status;
+    if (status !== "Resolved") {
+      ticket.resolvedAt = "";
+      ticket.reopenUntil = "";
+      if (status !== "Closed") ticket.closedAt = "";
+    }
+    addTicketHistory(ticket, `Status changed to ${status}`);
+  }
   logActivity(currentUser().id, "ticket_updated", `${ticket.id} status changed to ${status}`);
   saveState();
   renderCurrentView();
+}
+
+function markTicketResolved(ticket) {
+  const at = nowText();
+  ticket.status = "Resolved";
+  ticket.treatedAt = at;
+  ticket.resolvedAt = at;
+  ticket.reopenUntil = addHours(at, REOPEN_HOURS);
+  ticket.closedAt = "";
+  ticket.slaPaused = false;
+  ticket.slaPausedAt = "";
+  ticket.slaPauseReason = "";
+  ticket.slaPausedRemainingMs = 0;
+  addTicketHistory(ticket, `Resolved ticket. Requester can reopen until ${ticket.reopenUntil}`);
+}
+
+function markTicketClosed(ticket, action = "Closed ticket") {
+  const at = nowText();
+  ticket.status = "Closed";
+  ticket.treatedAt = ticket.treatedAt || at;
+  ticket.closedAt = at;
+  ticket.slaPaused = false;
+  ticket.slaPausedAt = "";
+  ticket.slaPauseReason = "";
+  ticket.slaPausedRemainingMs = 0;
+  addTicketHistory(ticket, action);
 }
 
 function assignTicket(ticketId) {
@@ -1225,6 +1318,77 @@ function renderAssets() {
       updateAssetMenuState(menu.open ? menu : null);
     });
   });
+}
+
+function canPauseTicketTimer(ticket) {
+  if (!ticket || ticket.slaPaused || !isActiveTicket(ticket)) return false;
+  if (["super_admin", "admin"].includes(currentRole())) return true;
+  return currentRole() === "team_lead" && ticket.assignedToId === currentUser().id;
+}
+
+function canResumeTicketTimer(ticket) {
+  if (!ticket || !ticket.slaPaused || !isActiveTicket(ticket)) return false;
+  if (["super_admin", "admin"].includes(currentRole())) return true;
+  return currentRole() === "team_lead" && ticket.assignedToId === currentUser().id;
+}
+
+function pauseTicketTimer(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canPauseTicketTimer(ticket)) return notify("You cannot pause this ticket timer.");
+  const reason = prompt("State the reason for pausing this ticket timer");
+  if (!reason?.trim()) return notify("A pause reason is required.");
+  ticket.slaPaused = true;
+  ticket.slaPausedAt = nowText();
+  ticket.slaPausedBy = currentUser().id;
+  ticket.slaPauseReason = reason.trim();
+  ticket.slaPausedRemainingMs = Math.max(0, remainingMs(ticket));
+  addTicketHistory(ticket, `SLA timer paused. Reason: ${ticket.slaPauseReason}`);
+  logActivity(currentUser().id, "ticket_timer_paused", `${ticket.id} timer paused. Reason: ${ticket.slaPauseReason}`);
+  saveState();
+  renderCurrentView();
+}
+
+function resumeTicketTimer(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canResumeTicketTimer(ticket)) return notify("You cannot resume this ticket timer.");
+  const pausedAt = dateFromText(ticket.slaPausedAt || nowText());
+  const pausedMs = Math.max(0, appNow().getTime() - pausedAt.getTime());
+  ticket.totalPausedMs = Number(ticket.totalPausedMs || 0) + pausedMs;
+  ticket.dueAt = formatDateTime(new Date(appNow().getTime() + Number(ticket.slaPausedRemainingMs || 0)));
+  ticket.slaPaused = false;
+  ticket.slaPausedAt = "";
+  ticket.slaPausedBy = "";
+  ticket.slaPauseReason = "";
+  ticket.slaPausedRemainingMs = 0;
+  addTicketHistory(ticket, `SLA timer resumed. New deadline: ${ticket.dueAt}`);
+  logActivity(currentUser().id, "ticket_timer_resumed", `${ticket.id} timer resumed with deadline ${ticket.dueAt}`);
+  saveState();
+  renderCurrentView();
+}
+
+function canReopenTicket(ticket) {
+  if (!ticket || ticket.status !== "Resolved") return false;
+  if (ticket.requesterId !== currentUser()?.id) return false;
+  return dateFromText(ticket.reopenUntil || addHours(ticket.resolvedAt || nowText(), REOPEN_HOURS)) > appNow();
+}
+
+function reopenTicket(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canReopenTicket(ticket)) return notify("This ticket can no longer be reopened.");
+  ticket.status = "Reopened";
+  ticket.treatedAt = "";
+  ticket.resolvedAt = "";
+  ticket.reopenUntil = "";
+  ticket.closedAt = "";
+  ticket.dueAt = addHours(nowText(), TREATMENT_HOURS);
+  ticket.slaPaused = false;
+  ticket.slaPausedAt = "";
+  ticket.slaPauseReason = "";
+  ticket.slaPausedRemainingMs = 0;
+  addTicketHistory(ticket, `Reopened by requester ${fullName(currentUser())}. New 24-hour deadline: ${ticket.dueAt}`);
+  logActivity(currentUser().id, "ticket_reopened", `${ticket.id} reopened by requester`);
+  saveState();
+  renderCurrentView();
 }
 
 function assetMatchesSearch(asset, query) {
@@ -2285,6 +2449,7 @@ function renderBackend() {
     ["Backend Scope", currentRole() === "super_admin" ? "All users, tickets, history, and logs" : "All non-Super Admin users, tickets, and logs"],
     ["History Control", currentRole() === "super_admin" ? "Can edit and download ticket history" : "Can download ticket history only"],
     ["Asset Register", "Super Admin and Admin can add, edit, bulk upload, download, and audit assets"],
+    ["Queue Assignment", "New tickets route to the active Admin with the lowest active workload; category remains for reporting and filtering"],
     ["Late Rule", "Any untreated ticket after 24 hours is flagged late"],
   ]
     .map(([title, value]) => `<article class="article-card"><strong>${title}</strong><p class="meta">${value}</p></article>`)
@@ -2428,13 +2593,37 @@ function saveTicket() {
     comments: [],
     history: [historyItem(nowText(), user.id, `Created by ${fullName(user)}`)],
   });
+  autoAssignTicket(ticket);
   state.tickets.unshift(ticket);
   state.activeTicketId = ticket.id;
   logActivity(user.id, "ticket_created", `Created ${ticket.id}`);
+  if (ticket.assignedToId) logActivity(user.id, "ticket_auto_assigned", `${ticket.id} auto-assigned to ${personName(ticket.assignedToId)} by queue-based assignment`);
   saveState();
   clearDialogDraft(byId("ticketDialog"));
   byId("ticketDialog").close();
   switchView("tickets");
+}
+
+function autoAssignTicket(ticket) {
+  const assignee = nextAvailableAdminForTicket();
+  if (!assignee) {
+    ticket.history.push(historyItem(nowText(), ticket.requesterId, "Entered assignment queue. No available Admin found."));
+    return;
+  }
+  ticket.assignedToId = assignee.id;
+  ticket.history.push(historyItem(nowText(), assignee.id, `Queue-based assignment to ${fullName(assignee)}. Category recorded as ${ticket.category}; priority is ${ticket.priority}.`));
+}
+
+function nextAvailableAdminForTicket() {
+  const admins = state.people.filter((person) => person.active && !person.archived && person.role === "admin");
+  if (!admins.length) return null;
+  return admins
+    .map((admin) => ({ admin, load: activeAdminTicketLoad(admin.id) }))
+    .sort((a, b) => a.load - b.load || fullName(a.admin).localeCompare(fullName(b.admin)))[0].admin;
+}
+
+function activeAdminTicketLoad(adminId) {
+  return state.tickets.filter((ticket) => ticket.assignedToId === adminId && isActiveTicket(ticket)).length;
 }
 
 function openLookupDialog() {
@@ -2559,17 +2748,67 @@ function isTreated(ticket) {
 }
 
 function isLate(ticket) {
-  return !isTreated(ticket) && new Date(ticket.dueAt.replace(" ", "T")) < new Date();
+  return isActiveTicket(ticket) && !ticket.slaPaused && dateFromText(ticket.dueAt) < appNow();
 }
 
 function countdownLabel(ticket) {
-  if (isTreated(ticket)) return "Treated";
-  const remaining = new Date(ticket.dueAt.replace(" ", "T")).getTime() - Date.now();
+  if (ticket.status === "Closed") return "Closed";
+  if (ticket.status === "Resolved") return reopenWindowLabel(ticket);
+  if (ticket.slaPaused) return `Paused | ${formatDuration(ticket.slaPausedRemainingMs || remainingMs(ticket))}`;
+  const remaining = remainingMs(ticket);
   if (remaining <= 0) return "Late";
-  const hours = Math.floor(remaining / 3600000);
-  const minutes = Math.floor((remaining % 3600000) / 60000);
-  const seconds = Math.floor((remaining % 60000) / 1000);
+  return formatDuration(remaining);
+}
+
+function slaPillClass(ticket) {
+  if (ticket.slaPaused) return "sla-paused";
+  if (isLate(ticket)) return "late-flag";
+  if (ticket.status === "Resolved") return "sla-resolved";
+  if (ticket.status === "Closed") return "sla-closed";
+  return "";
+}
+
+function slaStatusText(ticket) {
+  if (ticket.status === "Closed") return "Closed";
+  if (ticket.status === "Resolved") return `Resolved, awaiting requester confirmation until ${ticket.reopenUntil || "-"}`;
+  if (ticket.slaPaused) return `Paused with ${formatDuration(ticket.slaPausedRemainingMs || remainingMs(ticket))} remaining`;
+  if (isLate(ticket)) return "Late";
+  return `Running with ${formatDuration(remainingMs(ticket))} remaining`;
+}
+
+function reopenWindowLabel(ticket) {
+  const remaining = dateFromText(ticket.reopenUntil || addHours(ticket.resolvedAt || nowText(), REOPEN_HOURS)).getTime() - appNow().getTime();
+  if (remaining <= 0) return "Closing";
+  return `Confirm ${formatDuration(remaining)}`;
+}
+
+function remainingMs(ticket) {
+  return dateFromText(ticket.dueAt).getTime() - appNow().getTime();
+}
+
+function formatDuration(milliseconds) {
+  const value = Math.max(0, milliseconds);
+  const hours = Math.floor(value / 3600000);
+  const minutes = Math.floor((value % 3600000) / 60000);
+  const seconds = Math.floor((value % 60000) / 1000);
   return `${String(hours).padStart(2, "0")}h ${String(minutes).padStart(2, "0")}m ${String(seconds).padStart(2, "0")}s`;
+}
+
+function processResolvedTicketClosures() {
+  const now = appNow();
+  let changed = false;
+  state.tickets.forEach((ticket) => {
+    if (ticket.status !== "Resolved") return;
+    const reopenUntil = ticket.reopenUntil || addHours(ticket.resolvedAt || ticket.treatedAt || nowText(), REOPEN_HOURS);
+    ticket.reopenUntil = reopenUntil;
+    if (dateFromText(reopenUntil) > now) return;
+    ticket.status = "Closed";
+    ticket.closedAt = formatDateTime(now);
+    ticket.history.push(historyItem(formatDateTime(now), ticket.assignedToId || ticket.requesterId, "Auto-closed after 24-hour requester confirmation window"));
+    state.activityLogs.push({ id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, at: formatDateTime(now), actorId: ticket.assignedToId || ticket.requesterId, action: "ticket_auto_closed", details: `${ticket.id} auto-closed after requester confirmation window expired` });
+    changed = true;
+  });
+  if (changed) saveState();
 }
 
 function priorityClass(priority) {
@@ -2577,9 +2816,14 @@ function priorityClass(priority) {
 }
 
 function addHours(value, hours) {
-  const date = new Date(value.replace(" ", "T"));
+  const date = dateFromText(value);
   date.setHours(date.getHours() + hours);
   return formatDateTime(date);
+}
+
+function dateFromText(value) {
+  const date = new Date(String(value || nowText()).replace(" ", "T"));
+  return Number.isNaN(date.getTime()) ? new Date() : date;
 }
 
 function nowText() {

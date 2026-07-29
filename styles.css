@@ -922,9 +922,42 @@ tbody tr:hover {
   color: var(--red);
 }
 
+.sla-paused {
+  background: #fff7d6;
+  color: #946200;
+}
+
+.sla-resolved {
+  background: #dcfce7;
+  color: var(--green);
+}
+
+.sla-closed {
+  background: #eef2f6;
+  color: #475467;
+}
+
 .countdown-pill {
   background: var(--primary-soft);
   color: var(--primary-dark);
+}
+
+.countdown-pill.sla-paused,
+.sla.sla-paused {
+  background: #fff7d6;
+  color: #946200;
+}
+
+.countdown-pill.sla-resolved,
+.sla.sla-resolved {
+  background: #dcfce7;
+  color: var(--green);
+}
+
+.countdown-pill.sla-closed,
+.sla.sla-closed {
+  background: #eef2f6;
+  color: #475467;
 }
 
 .priority-high {
