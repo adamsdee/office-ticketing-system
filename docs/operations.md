@@ -16,6 +16,16 @@ Required production settings include `BUYBETTER_ENVIRONMENT=production`, a Postg
 6. Perform login, ticket creation, assignment, and resolution smoke tests.
 7. Watch error rate, latency, late tickets, and pending email count.
 
+Run the read-only authenticated smoke gate using a dedicated least-privilege test account:
+
+```powershell
+$env:BUYBETTER_SMOKE_USERNAME='deployment-smoke'
+$env:BUYBETTER_SMOKE_PASSWORD='<from secret store>'
+.venv\Scripts\python.exe -m scripts.smoke_test https://support.example.com
+```
+
+Do not store the smoke-test password in the repository or shell profile.
+
 The Compose file is a production-like reference. Put a TLS proxy in front of it before internet exposure; its application port binds to localhost.
 
 ## Monitoring and scheduled jobs
