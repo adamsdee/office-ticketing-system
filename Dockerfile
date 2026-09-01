@@ -11,7 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN addgroup --system buybetter && adduser --system --ingroup buybetter buybetter
 
 COPY requirements.txt /app/requirements.txt
-RUN python -m pip install --requirement /app/requirements.txt
+RUN python -m pip install --requirement /app/requirements.txt \
+    && python -m pip uninstall --yes setuptools
 
 COPY . /app
 RUN mkdir -p /app/data && chown -R buybetter:buybetter /app
