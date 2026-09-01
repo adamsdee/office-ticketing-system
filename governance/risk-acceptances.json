@@ -1,0 +1,21 @@
+[
+  {
+    "id": "GOV-001",
+    "title": "Private personal-account repository lacks enforceable branch and tag protection",
+    "status": "accepted",
+    "owner": "adamsdee",
+    "accepted_on": "2026-09-01",
+    "review_by": "2026-12-01",
+    "scope": "The private adamsdee/office-ticketing-system repository cannot enforce main-branch or v* tag rules on the current GitHub account plan.",
+    "rationale": "The repository will remain private on the current account while production readiness and Hetzner deployment continue.",
+    "compensating_controls": [
+      "Limit repository write access to trusted maintainers.",
+      "Manually confirm CI and Security are green for the exact commit before release.",
+      "Publish releases only through the semantic-tag release workflow.",
+      "Deploy and roll back by immutable sha256 container digest, never a movable tag.",
+      "Do not force-push or delete main or published v* tags.",
+      "Protect the GitHub owner account with strong multi-factor authentication and retained recovery codes."
+    ],
+    "closure_condition": "Move the repository to a plan and organization where main and v* protections can be enforced, enable those rules, and verify enforcement."
+  }
+]

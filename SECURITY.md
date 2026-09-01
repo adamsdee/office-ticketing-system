@@ -41,3 +41,11 @@ version (by package URL or metadata path), state why the running application is
 unaffected, and include an expiration date. The Docker build asserts the loaded
 versions for any package-layer metadata exception. Expired exceptions fail the
 release gate and require a new review; they must never be silently extended.
+
+## Governance risk acceptance
+
+Time-bounded security and governance exceptions are recorded in
+`governance/risk-acceptances.json`. CI rejects invalid or overdue accepted
+risks. A review must document whether the risk is closed, remains necessary,
+or requires a newly approved review date; dates must not be changed merely to
+make the gate pass.

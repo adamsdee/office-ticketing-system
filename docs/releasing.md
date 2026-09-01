@@ -50,3 +50,8 @@ gh attestation verify "oci://ghcr.io/adamsdee/office-ticketing-system@sha256:<di
 Restrict creation and deletion of `v*` tags through repository rules, and
 limit release-workflow changes to reviewed pull requests. Publishing a package
 does not authorize deployment; environment approval remains a separate gate.
+
+While `GOV-001` remains accepted, the current private personal-account
+repository cannot enforce those rules. Apply the compensating controls in
+`governance/risk-acceptances.json` and do not release after its review date
+until the acceptance has been reassessed.
