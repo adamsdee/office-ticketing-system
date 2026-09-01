@@ -1,5 +1,7 @@
 from functools import lru_cache
+from ipaddress import ip_network
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic import model_validator
@@ -51,10 +53,25 @@ class Settings(BaseSettings):
       problems.append("BUYBETTER_DATABASE_URL must use PostgreSQL")
     if not self.secure_cookies:
       problems.append("BUYBETTER_SECURE_COOKIES must be true")
+    public_url = urlparse(self.public_base_url)
+    if public_url.scheme != "https" or not public_url.hostname or public_url.path not in {"", "/"}:
+      problems.append("BUYBETTER_PUBLIC_BASE_URL must be an HTTPS origin without a path")
     if not self.metrics_token or len(self.metrics_token) < 32:
       problems.append("BUYBETTER_METRICS_TOKEN must contain at least 32 characters")
     if not self.allowed_hosts or any(host in {"localhost", "127.0.0.1", "testserver", "*"} for host in self.allowed_hosts):
       problems.append("BUYBETTER_ALLOWED_HOSTS must contain only explicit production hostnames")
+    elif public_url.hostname and public_url.hostname not in self.allowed_hosts:
+      problems.append("BUYBETTER_ALLOWED_HOSTS must include the public hostname")
+    if not self.smtp_host or not self.smtp_from_email:
+      problems.append("BUYBETTER_SMTP_HOST and BUYBETTER_SMTP_FROM_EMAIL are required")
+    if bool(self.smtp_username) != bool(self.smtp_password):
+      problems.append("BUYBETTER_SMTP_USERNAME and BUYBETTER_SMTP_PASSWORD must be set together")
+    for value in self.trusted_proxy_ips:
+      try:
+        ip_network(value, strict=False)
+      except ValueError:
+        problems.append("BUYBETTER_TRUSTED_PROXY_IPS must contain only IP addresses or CIDRs")
+        break
     if self.attachments_enabled and not self.clamav_host:
       problems.append("BUYBETTER_CLAMAV_HOST is required when production attachments are enabled")
     if problems:

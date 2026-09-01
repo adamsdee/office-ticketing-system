@@ -6,6 +6,9 @@ Run the service behind an HTTPS reverse proxy or managed load balancer. Use Post
 
 Required production settings include `BUYBETTER_ENVIRONMENT=production`, a PostgreSQL `BUYBETTER_DATABASE_URL`, JSON-formatted `BUYBETTER_ALLOWED_HOSTS`, the public HTTPS base URL, secure cookies, a random metrics token, and the SMTP settings documented in `.env.example`. Keep secrets in the deployment platform's secret store and never commit `.env`.
 
+Before starting a release container, run `python -m scripts.validate_production`
+with its final environment and complete `docs/launch-checklist.md`.
+
 ## Release procedure
 
 1. Confirm the commit's CI and Security workflows are green, including the secret scan, vulnerability threshold, PostgreSQL integration test, acceptance test, and container build.

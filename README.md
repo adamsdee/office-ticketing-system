@@ -33,4 +33,4 @@ Passwords use Argon2 hashes. Authentication uses server-side sessions, HttpOnly 
 
 Production uses PostgreSQL and must run `alembic upgrade head` before starting the service. The repository includes a non-root `Dockerfile`, PostgreSQL `compose.yml`, health probes, protected Prometheus metrics, CI, and backup verification helpers.
 
-Follow [`docs/operations.md`](docs/operations.md) for deployment, monitoring, backup, recovery, and rollback, and [`docs/uat-plan.md`](docs/uat-plan.md) for business acceptance and launch sign-off. HTTPS, secrets storage, off-host backups, alerting, and restore drills are responsibilities of the selected hosting platform.
+Follow [`docs/operations.md`](docs/operations.md) for deployment, monitoring, backup, recovery, and rollback, [`docs/launch-checklist.md`](docs/launch-checklist.md) for environment preflight, and [`docs/uat-plan.md`](docs/uat-plan.md) for business acceptance and launch sign-off. HTTPS, secrets storage, off-host backups, alerting, and restore drills are responsibilities of the selected hosting platform.
