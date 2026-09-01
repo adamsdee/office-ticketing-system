@@ -85,6 +85,15 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(response.status_code, 200)
     self.assertEqual([ticket["id"] for ticket in response.json()], ["TK-ONE"])
 
+  def test_bootstrap_is_role_scoped_and_contains_no_password_data(self):
+    self.login()
+    response = self.client.get("/api/bootstrap")
+    self.assertEqual(response.status_code, 200, response.text)
+    payload = response.json()
+    self.assertEqual([ticket["id"] for ticket in payload["tickets"]], ["TK-ONE"])
+    self.assertEqual([person["id"] for person in payload["people"]], ["U-ONE"])
+    self.assertNotIn("password", response.text.lower().replace("mustchangepassword", ""))
+
   def test_mutation_requires_csrf(self):
     csrf = self.login()
     payload = {

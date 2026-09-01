@@ -316,7 +316,7 @@
       </main>
     </div>
 
-    <dialog id="ticketDialog">
+  <dialog id="ticketDialog">
       <form method="dialog" class="dialog-card">
         <div class="dialog-heading">
           <h2 id="ticketDialogTitle">New Ticket</h2>
@@ -337,7 +337,25 @@
           <button id="saveTicket" class="primary-action" value="default" type="button" data-tooltip="Save this request and start the 24-hour treatment timer.">Submit Ticket</button>
         </div>
       </form>
-    </dialog>
+  </dialog>
+
+  <dialog id="passwordChangeDialog">
+    <form method="dialog" class="dialog-card small-dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">Account security</p><h2>Change Password</h2></div>
+      </div>
+      <p class="meta">Your migrated or temporary password must be replaced before continuing.</p>
+      <div class="form-grid">
+        <label class="wide">Current password<input id="currentPassword" type="password" autocomplete="current-password" /></label>
+        <label class="wide">New password<input id="newPassword" type="password" autocomplete="new-password" minlength="12" /></label>
+        <label class="wide">Confirm new password<input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="12" /></label>
+      </div>
+      <p id="passwordChangeError" class="login-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="savePasswordChange" class="primary-action" type="button">Change Password</button>
+      </div>
+    </form>
+  </dialog>
 
     <dialog id="userDialog">
       <form method="dialog" class="dialog-card">

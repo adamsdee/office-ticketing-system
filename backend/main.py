@@ -187,6 +187,81 @@ def ticket_dict(ticket: Ticket) -> dict:
   }
 
 
+def client_user(user: User) -> dict:
+  return {
+    "id": user.id, "username": user.username, "firstName": user.first_name, "lastName": user.last_name,
+    "email": user.email, "role": user.role, "department": user.department, "team": user.team,
+    "leadId": user.lead_id or "", "active": user.active, "archived": user.archived, "version": user.version,
+    "mustChangePassword": user.must_change_password,
+  }
+
+
+def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
+  result = ticket_dict(ticket)
+  result["comments"] = [{
+    "id": item.id, "authorId": item.author_id, "body": item.body, "internal": item.internal,
+    "at": item.created_at.isoformat(),
+  } for item in db.scalars(select(TicketComment).where(
+    TicketComment.ticket_id == ticket.id,
+    (TicketComment.internal.is_(False)) if actor.role == "user" else True,
+  ).order_by(TicketComment.created_at))]
+  result["history"] = [{
+    "id": item.id, "actorId": item.actor_id, "action": item.action, "at": item.created_at.isoformat(),
+  } for item in db.scalars(select(TicketHistory).where(TicketHistory.ticket_id == ticket.id).order_by(TicketHistory.created_at))]
+  return result
+
+
+@app.get("/api/bootstrap")
+def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  members = team_member_ids(db, user)
+  ticket_query = select(Ticket).order_by(Ticket.created_at.desc())
+  if user.role == "user":
+    ticket_query = ticket_query.where(Ticket.requester_id == user.id)
+  elif user.role == "team_lead":
+    ticket_query = ticket_query.where(or_(Ticket.requester_id == user.id, Ticket.assigned_to_id == user.id, Ticket.requester_id.in_(members)))
+  if user.role in MANAGER_ROLES:
+    people_query = select(User).order_by(User.first_name, User.last_name)
+  elif user.role == "team_lead":
+    people_query = select(User).where(or_(User.id == user.id, User.lead_id == user.id))
+  else:
+    people_query = select(User).where(User.id == user.id)
+  people = list(db.scalars(people_query))
+  tickets = list(db.scalars(ticket_query))
+  lookup_rows = list(db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order)))
+  lookups = {}
+  for row in lookup_rows:
+    lookups.setdefault(row.kind, []).append(row.value)
+  articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title)))
+  assets = []
+  if user.role in MANAGER_ROLES:
+    assets = [{
+      "id": item.id, "device": item.device, "brandModel": item.brand_model, "serialNumber": item.serial_number,
+      "os": item.operating_system, "status": item.status, "condition": item.condition, "remark": item.remark,
+      "currentUser": item.assigned_to_text, "assignedUserId": item.assigned_user_id,
+      "assignedDate": item.assigned_date.isoformat() if item.assigned_date else "",
+      "returnedDate": item.returned_date.isoformat() if item.returned_date else "", "history": [], "version": item.version,
+    } for item in db.scalars(select(Asset).where(Asset.archived_at.is_(None)).order_by(Asset.created_at.desc()))]
+  settings_rows = {item.key: item.value for item in db.scalars(select(AppSetting))} if user.role in MANAGER_ROLES else {}
+  audit_rows = []
+  if user.role in MANAGER_ROLES:
+    audit_query = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(250)
+    if user.role == "admin":
+      audit_query = audit_query.where(or_(AuditEvent.actor_id.is_(None), AuditEvent.actor_id.not_in(select(User.id).where(User.role == "super_admin"))))
+    audit_rows = [{
+      "id": item.id, "actorId": item.actor_id, "action": item.action,
+      "details": f"{item.entity_type} {item.entity_id or ''}".strip(), "at": item.created_at.isoformat(),
+    } for item in db.scalars(audit_query)]
+  return {
+    "currentUser": client_user(user), "people": [client_user(item) for item in people],
+    "tickets": [client_ticket(db, item, user) for item in tickets], "assets": assets,
+    "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
+    "lookups": lookups, "activityLogs": audit_rows,
+    "notificationSettings": settings_rows.get("notificationSettings", {}),
+    "timeSettings": settings_rows.get("timeSettings", {}),
+    "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
+  }
+
+
 @app.get("/api/tickets")
 def list_tickets(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 100, offset: int = 0):
   limit = min(max(limit, 1), 200)

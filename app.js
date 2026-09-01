@@ -108,13 +108,13 @@ const defaultState = {
     department: ["Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"],
   },
   people: [
-    makePerson("U-001", "superadmin", "admin123", "Amara", "Okafor", "super_admin", "Executive Support", "Executive Support", "amara@buybetter.local"),
-    makePerson("U-002", "admin", "admin123", "Daniel", "Cole", "admin", "IT", "IT Support", "daniel@buybetter.local"),
-    makePerson("U-007", "admin2", "admin123", "Ada", "Nwosu", "admin", "IT", "IT Support", "ada@buybetter.local"),
-    makePerson("U-003", "lead", "lead123", "Mina", "Yusuf", "team_lead", "Applications", "Applications", "mina@buybetter.local"),
-    makePerson("U-004", "tara", "user123", "Tara", "James", "user", "Applications", "Applications", "tara@buybetter.local", "U-003"),
-    makePerson("U-005", "victor", "user123", "Victor", "Ade", "user", "Applications", "Applications", "victor@buybetter.local", "U-003"),
-    makePerson("U-006", "nora", "user123", "Nora", "Bello", "user", "Finance", "Finance", "nora@buybetter.local"),
+    makePerson("U-001", "superadmin", "", "Amara", "Okafor", "super_admin", "Executive Support", "Executive Support", "amara@buybetter.local"),
+    makePerson("U-002", "admin", "", "Daniel", "Cole", "admin", "IT", "IT Support", "daniel@buybetter.local"),
+    makePerson("U-007", "admin2", "", "Ada", "Nwosu", "admin", "IT", "IT Support", "ada@buybetter.local"),
+    makePerson("U-003", "lead", "", "Mina", "Yusuf", "team_lead", "Applications", "Applications", "mina@buybetter.local"),
+    makePerson("U-004", "tara", "", "Tara", "James", "user", "Applications", "Applications", "tara@buybetter.local", "U-003"),
+    makePerson("U-005", "victor", "", "Victor", "Ade", "user", "Applications", "Applications", "victor@buybetter.local", "U-003"),
+    makePerson("U-006", "nora", "", "Nora", "Bello", "user", "Finance", "Finance", "nora@buybetter.local"),
   ],
   tickets: [
     makeTicket({
@@ -286,9 +286,10 @@ let applyingRemoteState = false;
 let lastNotificationCount = 0;
 let notificationsInitialized = false;
 let audioContext = null;
+let csrfToken = "";
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
-  return { id, username, password, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
+  return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
 }
 
 function makeTicket(ticket) {
@@ -430,8 +431,19 @@ function normalizeAsset(asset) {
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (backendAvailable && !applyingRemoteState) pushStateToBackend();
+  const localOnlyState = {
+    activeView: state.activeView,
+    activeTicketId: state.activeTicketId,
+    activeArticleTitle: state.activeArticleTitle,
+    activePersonId: state.activePersonId,
+    assetSearch: state.assetSearch,
+    peopleViewMode: state.peopleViewMode,
+    peopleSearch: state.peopleSearch,
+    knowledgeSearch: state.knowledgeSearch,
+    ticketFilter: state.ticketFilter,
+    activityLogFilters: state.activityLogFilters,
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(localOnlyState));
 }
 
 function byId(id) {
@@ -566,7 +578,7 @@ function isActiveTicket(ticket) {
   return !["Resolved", "Closed"].includes(ticket.status);
 }
 
-function init() {
+async function init() {
   bindEvents();
   renderDemoUsers();
   const remembered = localStorage.getItem(REMEMBER_KEY);
@@ -574,46 +586,36 @@ function init() {
     byId("loginUsername").value = remembered;
     byId("rememberMe").checked = true;
   }
-  if (currentUser()) showApp();
-  else showLogin();
-  hydrateFromBackend();
-  startRealtimeSync();
+  showLogin();
+  await hydrateFromBackend();
 }
 
 async function hydrateFromBackend() {
   if (!backendAvailable) return;
   try {
-    const response = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
+    csrfToken = readCookie("buybetter_csrf");
+    const response = await fetch(`${API_BASE}/api/bootstrap`, { cache: "no-store", credentials: "same-origin" });
+    if (response.status === 401 || response.status === 403) return showLogin();
     if (!response.ok) throw new Error("Backend unavailable");
-    const payload = await response.json();
-    backendVersion = payload.version || null;
-    if (payload.state?.people?.length) {
-      applyRemoteState(payload.state);
-    } else {
-      await pushStateToBackend();
-    }
-  } catch (_error) {
-    backendAvailable = false;
+    applyBootstrap(await response.json());
+    startRealtimeSync();
+  } catch (error) {
+    byId("loginError").textContent = "The service is currently unavailable. Please try again.";
   }
 }
 
 function startRealtimeSync() {
   if (!backendAvailable || syncTimer) return;
-  syncTimer = setInterval(fetchRealtimeUpdates, SYNC_INTERVAL_MS);
+  syncTimer = setInterval(fetchRealtimeUpdates, 15000);
 }
 
 async function fetchRealtimeUpdates() {
   if (!backendAvailable) return;
   try {
-    const response = await fetch(`${API_BASE}/api/state?version=${encodeURIComponent(backendVersion || "")}`, {
-      cache: "no-store",
-    });
+    const response = await fetch(`${API_BASE}/api/bootstrap`, { cache: "no-store", credentials: "same-origin" });
+    if (response.status === 401) return logout(false);
     if (!response.ok) throw new Error("Backend unavailable");
-    const payload = await response.json();
-    if (payload.version && payload.version !== backendVersion && payload.state?.people?.length) {
-      backendVersion = payload.version;
-      applyRemoteState(payload.state);
-    }
+    applyBootstrap(await response.json());
   } catch (_error) {
     backendAvailable = false;
     if (syncTimer) clearInterval(syncTimer);
@@ -621,24 +623,8 @@ async function fetchRealtimeUpdates() {
   }
 }
 
-async function pushStateToBackend() {
-  if (!backendAvailable) return;
-  try {
-    const response = await fetch(`${API_BASE}/api/state`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state }),
-    });
-    if (!response.ok) throw new Error("Save failed");
-    const payload = await response.json();
-    backendVersion = payload.version || backendVersion;
-  } catch (_error) {
-    backendAvailable = false;
-  }
-}
-
-function applyRemoteState(remoteState) {
-  const userId = currentUser()?.id || sessionStorage.getItem(SESSION_KEY);
+function applyBootstrap(payload) {
+  const userId = payload.currentUser.id;
   const localUiState = {
     assetSearch: state.assetSearch || "",
     peopleSearch: state.peopleSearch || "",
@@ -647,14 +633,24 @@ function applyRemoteState(remoteState) {
   };
   applyingRemoteState = true;
   state = {
-    ...normalizeState(remoteState),
+    ...normalizeState({
+      ...state,
+      people: payload.people,
+      tickets: payload.tickets,
+      assets: payload.assets,
+      articles: payload.articles,
+      lookups: payload.lookups,
+      activityLogs: payload.activityLogs,
+      notificationSettings: payload.notificationSettings,
+      timeSettings: payload.timeSettings,
+      assetCounterConfig: payload.assetCounterConfig,
+    }),
     ...localUiState,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   applyingRemoteState = false;
     if (userId && state.people.some((person) => person.id === userId && person.active && !person.archived)) {
     sessionStorage.setItem(SESSION_KEY, userId);
-    renderDemoUsers();
     showApp();
   } else {
     sessionStorage.removeItem(SESSION_KEY);
@@ -668,8 +664,9 @@ function bindEvents() {
   byId("loginPassword").addEventListener("keydown", (event) => {
     if (event.key === "Enter") login();
   });
-  byId("forgotPassword").addEventListener("click", () => notify("Please contact Super Admin or Admin to reset your password."));
+  byId("forgotPassword").addEventListener("click", requestPasswordReset);
   byId("logoutButton").addEventListener("click", logout);
+  byId("savePasswordChange").addEventListener("click", changeRequiredPassword);
   byId("newTicketTop").addEventListener("click", openTicketDialog);
   byId("resetDemo").addEventListener("click", resetDemoData);
   byId("ticketSearch").addEventListener("input", renderTickets);
@@ -790,44 +787,67 @@ function showDialog(dialogId, context = "") {
 }
 
 function renderDemoUsers() {
-  byId("demoUsers").innerHTML = state.people
-    .filter((person) => person.active && !person.archived)
-    .map((person) => `<button type="button" data-demo-user="${person.username}">${fullName(person)} - ${roles[person.role].label}</button>`)
-    .join("");
-  byId("demoUsers").querySelectorAll("button").forEach((button) => {
-    button.addEventListener("click", () => {
-      const person = state.people.find((item) => item.username === button.dataset.demoUser);
-      byId("loginUsername").value = person.username;
-      byId("loginPassword").value = person.password;
-    });
-  });
+  byId("demoUsers").innerHTML = `<p class="meta">Sign in with your assigned service desk account.</p>`;
 }
 
-function login() {
+async function login() {
   const username = byId("loginUsername").value.trim().toLowerCase();
   const password = byId("loginPassword").value;
-  const user = state.people.find((person) => person.username === username && person.password === password && person.active && !person.archived);
-  if (!user) {
-    byId("loginError").textContent = "Invalid username or password.";
-    return;
-  }
-  if (byId("rememberMe").checked) localStorage.setItem(REMEMBER_KEY, username);
-  else localStorage.removeItem(REMEMBER_KEY);
-  sessionStorage.setItem(SESSION_KEY, user.id);
-  logActivity(user.id, "login", `${fullName(user)} signed in`, false);
-  state.activeView = "dashboard";
-  state.ticketFilter = "all";
-  saveState();
   byId("loginError").textContent = "";
-  showApp();
+  try {
+    const payload = await apiRequest("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+    csrfToken = payload.csrf_token;
+    if (byId("rememberMe").checked) localStorage.setItem(REMEMBER_KEY, username);
+    else localStorage.removeItem(REMEMBER_KEY);
+    const user = normalizePerson({
+      ...payload.user,
+      firstName: payload.user.first_name,
+      lastName: payload.user.last_name,
+      leadId: payload.user.lead_id || "",
+      mustChangePassword: payload.user.must_change_password,
+    });
+    state.people = [user];
+    sessionStorage.setItem(SESSION_KEY, user.id);
+    if (user.mustChangePassword) {
+      byId("currentPassword").value = "";
+      byId("newPassword").value = "";
+      byId("confirmNewPassword").value = "";
+      byId("passwordChangeError").textContent = "";
+      byId("passwordChangeDialog").showModal();
+      return;
+    }
+    await hydrateFromBackend();
+  } catch (error) {
+    byId("loginError").textContent = error.message;
+  }
 }
 
-function logout() {
-  const user = currentUser();
-  if (user) logActivity(user.id, "logout", `${fullName(user)} signed out`);
+async function logout(callBackend = true) {
+  if (callBackend) await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => null);
   sessionStorage.removeItem(SESSION_KEY);
+  csrfToken = "";
   byId("loginPassword").value = "";
   showLogin();
+}
+
+async function changeRequiredPassword() {
+  const currentPassword = byId("currentPassword").value;
+  const newPassword = byId("newPassword").value;
+  const confirmation = byId("confirmNewPassword").value;
+  if (newPassword !== confirmation) {
+    byId("passwordChangeError").textContent = "The new passwords do not match.";
+    return;
+  }
+  try {
+    await apiRequest("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    byId("passwordChangeDialog").close();
+    await hydrateFromBackend();
+  } catch (error) {
+    byId("passwordChangeError").textContent = error.message;
+  }
 }
 
 function showLogin() {
@@ -842,6 +862,7 @@ function showApp() {
   byId("loginScreen").classList.add("is-hidden");
   byId("appShell").classList.remove("is-hidden");
   const user = currentUser();
+  byId("resetDemo").classList.add("is-hidden");
   byId("signedInName").textContent = fullName(user);
   byId("signedInRole").textContent = `${roles[user.role].label} | ${user.department}`;
   if (!roles[user.role].views.includes(state.activeView)) state.activeView = "dashboard";
@@ -851,12 +872,23 @@ function showApp() {
 }
 
 function resetDemoData() {
-  const userId = currentUser()?.id || null;
-  state = structuredClone(defaultState);
-  saveState();
-  if (userId && state.people.some((person) => person.id === userId && person.active && !person.archived)) sessionStorage.setItem(SESSION_KEY, userId);
-  renderDemoUsers();
-  showApp();
+  notify("Demo resets are disabled on the production backend.");
+}
+
+async function requestPasswordReset() {
+  const identity = byId("loginUsername").value.trim();
+  if (!identity) {
+    byId("loginError").textContent = "Enter your username or email first.";
+    return;
+  }
+  try {
+    const response = await apiRequest("/api/auth/request-password-reset", {
+      method: "POST", body: JSON.stringify({ identity }),
+    });
+    byId("loginError").textContent = response.message;
+  } catch (error) {
+    byId("loginError").textContent = error.message;
+  }
 }
 
 function renderNav() {
@@ -903,6 +935,23 @@ function renderClock() {
   const markup = `<strong>${time}</strong><span>${date} | ${timeZone}</span>`;
   byId("dashboardClock").innerHTML = markup;
   byId("backendClock").innerHTML = markup;
+}
+
+function readCookie(name) {
+  const prefix = `${encodeURIComponent(name)}=`;
+  const item = document.cookie.split("; ").find((part) => part.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : "";
+}
+
+async function apiRequest(path, options = {}) {
+  const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
+  if (!['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())) headers["X-CSRF-Token"] = csrfToken || readCookie("buybetter_csrf");
+  const response = await fetch(`${API_BASE}${path}`, { credentials: "same-origin", ...options, headers });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "The request could not be completed.");
+  }
+  return response.status === 204 ? null : response.json();
 }
 
 function notificationItems() {
@@ -1149,23 +1198,18 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
 }
 
-function updateTicketStatus(ticketId, status) {
+async function updateTicketStatus(ticketId, status) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!editableStatusesForTicket(ticket).includes(status)) return notify("You cannot set this status for this ticket.");
-  if (status === "Resolved") markTicketResolved(ticket);
-  else if (status === "Closed") markTicketClosed(ticket, "Status changed to Closed");
-  else {
-    ticket.status = status;
-    if (status !== "Resolved") {
-      ticket.resolvedAt = "";
-      ticket.reopenUntil = "";
-      if (status !== "Closed") ticket.closedAt = "";
-    }
-    addTicketHistory(ticket, `Status changed to ${status}`);
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ version: ticket.version, status }),
+    });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
   }
-  logActivity(currentUser().id, "ticket_updated", `${ticket.id} status changed to ${status}`);
-  saveState();
-  renderCurrentView();
 }
 
 function markTicketResolved(ticket) {
@@ -1194,14 +1238,17 @@ function markTicketClosed(ticket, action = "Closed ticket") {
   addTicketHistory(ticket, action);
 }
 
-function assignTicket(ticketId) {
+async function assignTicket(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canAssignTicketToSelf(ticket)) return notify("You cannot assign this ticket to yourself.");
-  ticket.assignedToId = currentUser().id;
-  addTicketHistory(ticket, `Assigned to ${currentUser().firstName} ${currentUser().lastName}`);
-  logActivity(currentUser().id, "ticket_assigned", `${ticket.id} assigned to ${fullName(currentUser())}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, {
+      method: "PATCH", body: JSON.stringify({ version: ticket.version, assigned_to_id: currentUser().id }),
+    });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function canAssignTicket(ticket) {
@@ -1236,28 +1283,34 @@ function assignmentTooltip() {
   return currentRole() === "team_lead" ? "Assign this ticket back to an Admin." : "Assign this ticket to an Admin or Team Lead.";
 }
 
-function assignTicketToUser(ticketId) {
+async function assignTicketToUser(ticketId) {
   const assigneeId = byId("ticketAssignee")?.value;
   const assignee = personById(assigneeId);
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!assignee || !assignablePeopleForTicket(ticket).some((person) => person.id === assignee.id)) return;
-  ticket.assignedToId = assignee.id;
-  addTicketHistory(ticket, `Assigned to ${roles[assignee.role].label} ${fullName(assignee)}`);
-  logActivity(currentUser().id, "ticket_assigned", `${ticket.id} assigned to ${roles[assignee.role].label} ${fullName(assignee)}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, {
+      method: "PATCH", body: JSON.stringify({ version: ticket.version, assigned_to_id: assignee.id }),
+    });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
-function addComment(ticketId) {
+async function addComment(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canCommentOnTicket(ticket)) return notify("You cannot comment on this ticket.");
   const body = prompt("Add a comment for this ticket");
   if (!body) return;
-  ticket.comments.push({ authorId: currentUser().id, body, internal: canWorkTickets(), at: nowText() });
-  addTicketHistory(ticket, `Comment added by ${fullName(currentUser())}`);
-  logActivity(currentUser().id, "ticket_commented", `Commented on ${ticket.id}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/comments`, {
+      method: "POST", body: JSON.stringify({ body, internal: canWorkTickets() }),
+    });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function editableStatusesForTicket(ticket) {
@@ -2571,37 +2624,27 @@ function allowedTeamsForTicket() {
   return [user.team];
 }
 
-function saveTicket() {
+async function saveTicket() {
   const title = byId("ticketTitle").value.trim();
   const description = byId("ticketDescription").value.trim();
   if (!title || !description) return notify("Title and description are required.");
-  const user = currentUser();
-  const ticket = makeTicket({
-    id: `TK-${nextNumericId(state.tickets.map((item) => item.id))}`,
-    title,
-    description,
-    requesterId: user.id,
-    team: byId("ticketTeam").value,
-    assignedToId: null,
-    category: byId("ticketCategory").value,
-    priority: byId("ticketPriority").value,
-    impact: byId("ticketImpact").value,
-    urgency: byId("ticketUrgency").value,
-    channel: byId("ticketChannel").value,
-    status: "Open",
-    createdAt: nowText(),
-    comments: [],
-    history: [historyItem(nowText(), user.id, `Created by ${fullName(user)}`)],
-  });
-  autoAssignTicket(ticket);
-  state.tickets.unshift(ticket);
-  state.activeTicketId = ticket.id;
-  logActivity(user.id, "ticket_created", `Created ${ticket.id}`);
-  if (ticket.assignedToId) logActivity(user.id, "ticket_auto_assigned", `${ticket.id} auto-assigned to ${personName(ticket.assignedToId)} by queue-based assignment`);
-  saveState();
-  clearDialogDraft(byId("ticketDialog"));
-  byId("ticketDialog").close();
-  switchView("tickets");
+  try {
+    const ticket = await apiRequest("/api/tickets", {
+      method: "POST",
+      body: JSON.stringify({
+        title, description, team: byId("ticketTeam").value, category: byId("ticketCategory").value,
+        priority: byId("ticketPriority").value, impact: byId("ticketImpact").value,
+        urgency: byId("ticketUrgency").value, channel: byId("ticketChannel").value,
+      }),
+    });
+    state.activeTicketId = ticket.id;
+    clearDialogDraft(byId("ticketDialog"));
+    byId("ticketDialog").close();
+    await hydrateFromBackend();
+    switchView("tickets");
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function autoAssignTicket(ticket) {
@@ -2795,20 +2838,7 @@ function formatDuration(milliseconds) {
 }
 
 function processResolvedTicketClosures() {
-  const now = appNow();
-  let changed = false;
-  state.tickets.forEach((ticket) => {
-    if (ticket.status !== "Resolved") return;
-    const reopenUntil = ticket.reopenUntil || addHours(ticket.resolvedAt || ticket.treatedAt || nowText(), REOPEN_HOURS);
-    ticket.reopenUntil = reopenUntil;
-    if (dateFromText(reopenUntil) > now) return;
-    ticket.status = "Closed";
-    ticket.closedAt = formatDateTime(now);
-    ticket.history.push(historyItem(formatDateTime(now), ticket.assignedToId || ticket.requesterId, "Auto-closed after 24-hour requester confirmation window"));
-    state.activityLogs.push({ id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, at: formatDateTime(now), actorId: ticket.assignedToId || ticket.requesterId, action: "ticket_auto_closed", details: `${ticket.id} auto-closed after requester confirmation window expired` });
-    changed = true;
-  });
-  if (changed) saveState();
+  // Scheduled SLA transitions are performed by the backend, never by a browser.
 }
 
 function priorityClass(priority) {

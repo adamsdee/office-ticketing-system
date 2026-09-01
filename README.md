@@ -69,16 +69,11 @@ python -m unittest discover -s tests -v
 
 You can still open `index.html` directly in a browser for offline testing, but shared database sync requires the backend server.
 
-## Demo logins
+## Accounts
 
-| Role | Username | Password |
-|------|----------|----------|
-| Super Admin | `superadmin` | `admin123` |
-| Admin | `admin` | `admin123` |
-| Admin | `admin2` | `admin123` |
-| Team Lead | `lead` | `lead123` |
-| User | `tara` | `user123` |
-| User | `victor` | `user123` |
+Production accounts are managed by authorized administrators. Passwords and
+demo credentials are intentionally not stored in the repository. Accounts
+imported from the prototype must replace their password at first sign-in.
 
 ## Next production steps
 
