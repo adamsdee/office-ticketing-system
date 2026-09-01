@@ -1,4 +1,4 @@
-FROM python:3.13-slim AS runtime
+FROM python:3.13-alpine AS runtime
 
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BUYBETTER_HOST=0.0.0.0 \
     BUYBETTER_PORT=8000
 
-RUN addgroup --system buybetter && adduser --system --ingroup buybetter buybetter
+RUN addgroup -S buybetter && adduser -S -G buybetter buybetter
 
 COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --requirement /app/requirements.txt \
