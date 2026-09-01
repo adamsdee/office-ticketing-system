@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app
-from backend.models import Ticket, User, utcnow
+from backend.models import EmailOutbox, PasswordResetToken, Ticket, User, utcnow
 from backend.security import password_hasher
 
 
@@ -118,6 +118,53 @@ class ProductionApiTests(unittest.TestCase):
     )
     self.assertEqual(response.status_code, 204, response.text)
     self.assertEqual(self.client.get("/api/tickets").status_code, 200)
+
+  def test_admin_can_create_user_without_exposing_password(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.post(
+      "/api/users",
+      json={
+        "username": "newuser", "first_name": "New", "last_name": "User", "email": "new@example.test",
+        "role": "user", "department": "Finance", "team": "Finance", "temporary_password": "Temporary123!",
+      },
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 201, response.text)
+    response_data = response.json()
+    self.assertNotIn("password_hash", response_data)
+    self.assertNotIn("temporary_password", response_data)
+    self.assertTrue(response_data["must_change_password"])
+
+  def test_user_cannot_create_asset(self):
+    csrf = self.login()
+    response = self.client.post(
+      "/api/assets",
+      json={
+        "device": "Laptop", "brand_model": "Test Model", "serial_number": "SER-001",
+        "status": "unassigned", "condition": "good",
+      },
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 403)
+
+  def test_admin_can_create_asset_and_duplicate_is_rejected(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    payload = {
+      "device": "Laptop", "brand_model": "Test Model", "serial_number": "SER-001",
+      "asset_tag": "BB-001", "status": "unassigned", "condition": "good",
+    }
+    first = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
+    second = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(first.status_code, 201, first.text)
+    self.assertEqual(second.status_code, 409, second.text)
+
+  def test_password_reset_request_does_not_expose_token(self):
+    response = self.client.post("/api/auth/request-password-reset", json={"identity": "one@example.test"})
+    self.assertEqual(response.status_code, 202)
+    self.assertNotIn("token", response.text.lower())
+    with self.session_factory() as db:
+      self.assertEqual(db.query(PasswordResetToken).count(), 1)
+      self.assertEqual(db.query(EmailOutbox).count(), 1)
 
 
 if __name__ == "__main__":

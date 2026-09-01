@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -62,6 +62,79 @@ class CommentCreate(BaseModel):
 class PasswordChange(BaseModel):
   current_password: str = Field(min_length=1, max_length=1024)
   new_password: str = Field(min_length=12, max_length=1024)
+
+
+class PasswordResetRequest(BaseModel):
+  identity: str = Field(min_length=1, max_length=320)
+
+
+class PasswordResetComplete(BaseModel):
+  token: str = Field(min_length=20, max_length=256)
+  new_password: str = Field(min_length=12, max_length=1024)
+
+
+class UserCreate(BaseModel):
+  username: str = Field(min_length=2, max_length=80)
+  first_name: str = Field(min_length=1, max_length=100)
+  last_name: str = Field(min_length=1, max_length=100)
+  email: str = Field(min_length=3, max_length=320)
+  role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
+  department: str = Field(default="", max_length=120)
+  team: str = Field(default="", max_length=120)
+  lead_id: str | None = Field(default=None, max_length=64)
+  temporary_password: str = Field(min_length=12, max_length=1024)
+
+
+class UserUpdate(BaseModel):
+  version: int = Field(ge=1)
+  first_name: str | None = Field(default=None, min_length=1, max_length=100)
+  last_name: str | None = Field(default=None, min_length=1, max_length=100)
+  email: str | None = Field(default=None, min_length=3, max_length=320)
+  role: str | None = Field(default=None, pattern="^(super_admin|admin|team_lead|user)$")
+  department: str | None = Field(default=None, max_length=120)
+  team: str | None = Field(default=None, max_length=120)
+  lead_id: str | None = Field(default=None, max_length=64)
+  active: bool | None = None
+  archived: bool | None = None
+
+
+class AssetCreate(BaseModel):
+  asset_tag: str | None = Field(default=None, max_length=120)
+  device: str = Field(min_length=1, max_length=120)
+  brand_model: str = Field(min_length=1, max_length=200)
+  serial_number: str = Field(min_length=1, max_length=200)
+  operating_system: str = Field(default="", max_length=160)
+  status: str = Field(pattern="^(assigned|unassigned|repair|lost|retired|disposed)$")
+  condition: str = Field(pattern="^(good|fair|faulty|missing)$")
+  remark: str = Field(default="", max_length=10_000)
+  assigned_user_id: str | None = Field(default=None, max_length=64)
+  assigned_date: date | None = None
+  returned_date: date | None = None
+
+
+class AssetUpdate(AssetCreate):
+  version: int = Field(ge=1)
+
+
+class ArticleCreate(BaseModel):
+  title: str = Field(min_length=3, max_length=240)
+  category: str = Field(min_length=1, max_length=120)
+  visibility: str = Field(default="All employees", max_length=80)
+  content: str = Field(min_length=1, max_length=100_000)
+  published: bool = True
+
+
+class ArticleUpdate(ArticleCreate):
+  version: int = Field(ge=1)
+
+
+class LookupCreate(BaseModel):
+  kind: str = Field(pattern="^(category|priority|impact|urgency|channel|status|team|department)$")
+  value: str = Field(min_length=1, max_length=160)
+
+
+class SettingUpdate(BaseModel):
+  value: dict
 
 
 class HealthResponse(BaseModel):

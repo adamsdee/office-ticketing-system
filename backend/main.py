@@ -16,9 +16,9 @@ from .audit import record_audit
 from .auth import authenticate, client_ip, get_active_user, get_current_session, get_current_user, require_csrf
 from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
-from .models import Asset, AuditEvent, KnowledgeArticle, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
-from .permissions import MANAGER_ROLES, can_view_ticket, require_roles
-from .schemas import CommentCreate, HealthResponse, LoginRequest, LoginResponse, PasswordChange, TicketCreate, TicketUpdate, UserSummary
+from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
+from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
+from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 
 
@@ -128,6 +128,43 @@ def change_password(
   user.must_change_password = False
   db.query(SessionToken).filter(SessionToken.user_id == user.id, SessionToken.id != session.id).update({"revoked_at": utcnow()})
   record_audit(db, request, user, "auth.password_changed", "user", user.id)
+  db.commit()
+
+
+@app.post("/api/auth/request-password-reset", status_code=status.HTTP_202_ACCEPTED)
+def request_password_reset(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)):
+  identity = payload.identity.strip().lower()
+  user = db.scalar(select(User).where(or_(func.lower(User.username) == identity, func.lower(User.email) == identity)))
+  if user and user.active and not user.archived:
+    raw_token = new_secret()
+    reset = PasswordResetToken(user_id=user.id, token_hash=token_hash(raw_token), expires_at=utcnow() + timedelta(minutes=30))
+    db.add(reset)
+    db.add(EmailOutbox(
+      recipient=user.email, subject="Reset your BuyBetter Service Desk password",
+      text_body=f"Use this link within 30 minutes: {settings.public_base_url}/?reset={raw_token}",
+      kind="password_reset", entity_id=reset.id,
+    ))
+    record_audit(db, request, user, "auth.password_reset_requested", "user", user.id)
+    db.commit()
+  return {"ok": True, "message": "If the account exists, reset instructions will be sent"}
+
+
+@app.post("/api/auth/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(payload: PasswordResetComplete, request: Request, db: Session = Depends(get_db)):
+  reset = db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash(payload.token)))
+  now = utcnow()
+  if not reset or reset.used_at or reset.expires_at.replace(tzinfo=UTC) <= now:
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset token is invalid or expired")
+  user = db.get(User, reset.user_id)
+  try:
+    user.password_hash = hash_password(payload.new_password)
+  except ValueError as exc:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+  user.password_changed_at = now
+  user.must_change_password = False
+  reset.used_at = now
+  db.query(SessionToken).filter(SessionToken.user_id == user.id, SessionToken.revoked_at.is_(None)).update({"revoked_at": now})
+  record_audit(db, request, user, "auth.password_reset_completed", "user", user.id)
   db.commit()
 
 
@@ -241,6 +278,69 @@ def list_users(user: User = Depends(get_active_user), db: Session = Depends(get_
   return list(db.scalars(query))
 
 
+def user_snapshot(user: User) -> dict:
+  return UserSummary.model_validate(user).model_dump()
+
+
+@app.post("/api/users", response_model=UserSummary, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+def create_user(payload: UserCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  if payload.role == "super_admin" and actor.role != "super_admin":
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can create that role")
+  if payload.lead_id and not db.get(User, payload.lead_id):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead not found")
+  try:
+    user = User(
+      username=payload.username.strip().lower(), password_hash=hash_password(payload.temporary_password),
+      first_name=payload.first_name.strip(), last_name=payload.last_name.strip(), email=payload.email.strip().lower(),
+      role=payload.role, department=payload.department.strip(), team=payload.team.strip(), lead_id=payload.lead_id,
+      must_change_password=True,
+    )
+  except ValueError as exc:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+  db.add(user)
+  try:
+    db.flush()
+    record_audit(db, request, actor, "user.created", "user", user.id, after=user_snapshot(user))
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username or email already exists") from exc
+  return user
+
+
+@app.patch("/api/users/{user_id}", response_model=UserSummary, dependencies=[Depends(require_csrf)])
+def update_user(user_id: str, payload: UserUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  target = db.get(User, user_id)
+  if not target or not can_manage_user(actor, target):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+  if target.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User was updated by another administrator")
+  if payload.role == "super_admin" and actor.role != "super_admin":
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can grant that role")
+  if payload.lead_id and not db.get(User, payload.lead_id):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead not found")
+  before = user_snapshot(target)
+  for field in payload.model_fields_set - {"version"}:
+    value = getattr(payload, field)
+    if isinstance(value, str):
+      value = value.strip()
+    if field == "email" and value:
+      value = value.lower()
+    setattr(target, field, value)
+  try:
+    record_audit(db, request, actor, "user.updated", "user", target.id, before=before, after=user_snapshot(target))
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already exists") from exc
+  except StaleDataError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User was updated by another administrator") from exc
+  db.refresh(target)
+  return target
+
+
 @app.get("/api/assets")
 def list_assets(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 100, offset: int = 0):
   require_roles(user, "super_admin", "admin")
@@ -254,10 +354,185 @@ def list_assets(user: User = Depends(get_active_user), db: Session = Depends(get
   } for asset in assets]
 
 
+def asset_snapshot(asset: Asset) -> dict:
+  return {
+    "id": asset.id, "asset_tag": asset.asset_tag, "device": asset.device, "brand_model": asset.brand_model,
+    "serial_number": asset.serial_number, "operating_system": asset.operating_system, "status": asset.status,
+    "condition": asset.condition, "remark": asset.remark, "assigned_user_id": asset.assigned_user_id,
+    "assigned_date": asset.assigned_date.isoformat() if asset.assigned_date else None,
+    "returned_date": asset.returned_date.isoformat() if asset.returned_date else None, "version": asset.version,
+  }
+
+
+def apply_asset_payload(asset: Asset, payload: AssetCreate, db: Session):
+  values = payload.model_dump()
+  assigned = db.get(User, payload.assigned_user_id) if payload.assigned_user_id else None
+  if payload.assigned_user_id and not assigned:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Assigned user not found")
+  for key, value in values.items():
+    setattr(asset, key, value.strip() if isinstance(value, str) else value)
+  asset.assigned_to_text = f"{assigned.first_name} {assigned.last_name}" if assigned else ""
+
+
+@app.post("/api/assets", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+def create_asset(payload: AssetCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  asset = Asset(id=new_id("AS"), device="pending", brand_model="pending", serial_number=new_id("serial"), status="unassigned", condition="good")
+  apply_asset_payload(asset, payload, db)
+  db.add(asset)
+  try:
+    db.flush()
+    db.add(AssetHistory(asset_id=asset.id, actor_id=actor.id, assigned_user_id=asset.assigned_user_id, action="Asset created", details={}))
+    record_audit(db, request, actor, "asset.created", "asset", asset.id, after=asset_snapshot(asset))
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset tag or serial number already exists") from exc
+  return asset_snapshot(asset)
+
+
+@app.put("/api/assets/{asset_id}", dependencies=[Depends(require_csrf)])
+def update_asset(asset_id: str, payload: AssetUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  asset = db.get(Asset, asset_id)
+  if not asset or asset.archived_at:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+  if asset.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset was updated by another administrator")
+  before = asset_snapshot(asset)
+  apply_asset_payload(asset, AssetCreate(**payload.model_dump(exclude={"version"})), db)
+  db.add(AssetHistory(asset_id=asset.id, actor_id=actor.id, assigned_user_id=asset.assigned_user_id, action="Asset updated", details={}))
+  try:
+    record_audit(db, request, actor, "asset.updated", "asset", asset.id, before=before, after=asset_snapshot(asset))
+    db.commit()
+  except (IntegrityError, StaleDataError) as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset conflict") from exc
+  db.refresh(asset)
+  return asset_snapshot(asset)
+
+
+@app.delete("/api/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def archive_asset(asset_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  asset = db.get(Asset, asset_id)
+  if not asset or asset.archived_at:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+  asset.archived_at = utcnow()
+  db.add(AssetHistory(asset_id=asset.id, actor_id=actor.id, action="Asset archived", details={}))
+  record_audit(db, request, actor, "asset.archived", "asset", asset.id, before=asset_snapshot(asset))
+  db.commit()
+
+
 @app.get("/api/knowledge")
 def list_knowledge(_user: User = Depends(get_active_user), db: Session = Depends(get_db)):
   articles = db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title))
   return [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles]
+
+
+def article_snapshot(article: KnowledgeArticle) -> dict:
+  return {"id": article.id, "title": article.title, "category": article.category, "visibility": article.visibility, "content": article.content, "published": article.published, "version": article.version}
+
+
+@app.post("/api/knowledge", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+def create_article(payload: ArticleCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  article = KnowledgeArticle(author_id=actor.id, **payload.model_dump())
+  db.add(article)
+  try:
+    db.flush()
+    record_audit(db, request, actor, "article.created", "knowledge_article", article.id, after=article_snapshot(article))
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article title already exists") from exc
+  return article_snapshot(article)
+
+
+@app.put("/api/knowledge/{article_id}", dependencies=[Depends(require_csrf)])
+def update_article(article_id: str, payload: ArticleUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  article = db.get(KnowledgeArticle, article_id)
+  if not article:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+  if article.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article was updated by another administrator")
+  before = article_snapshot(article)
+  for key, value in payload.model_dump(exclude={"version"}).items():
+    setattr(article, key, value.strip() if isinstance(value, str) else value)
+  record_audit(db, request, actor, "article.updated", "knowledge_article", article.id, before=before, after=article_snapshot(article))
+  try:
+    db.commit()
+  except (IntegrityError, StaleDataError) as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article conflict") from exc
+  db.refresh(article)
+  return article_snapshot(article)
+
+
+@app.get("/api/lookups")
+def list_lookups(_user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  rows = db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order, LookupValue.value))
+  result = {}
+  for row in rows:
+    result.setdefault(row.kind, []).append({"id": row.id, "value": row.value})
+  return result
+
+
+@app.post("/api/lookups", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+def create_lookup(payload: LookupCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  position = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.kind == payload.kind)) or 0
+  item = LookupValue(kind=payload.kind, value=payload.value.strip(), sort_order=position)
+  db.add(item)
+  try:
+    db.flush()
+    record_audit(db, request, actor, "lookup.created", "lookup", item.id, after={"kind": item.kind, "value": item.value})
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists") from exc
+  return {"id": item.id, "kind": item.kind, "value": item.value}
+
+
+@app.get("/api/settings/{key}")
+def get_setting(key: str, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(user, "super_admin", "admin")
+  item = db.get(AppSetting, key)
+  return {"key": key, "value": item.value if item else {}}
+
+
+@app.put("/api/settings/{key}", dependencies=[Depends(require_csrf)])
+def update_setting(key: str, payload: SettingUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  if key not in {"notificationSettings", "timeSettings", "assetCounterConfig"}:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown setting")
+  item = db.get(AppSetting, key)
+  before = item.value if item else None
+  if item:
+    item.value = payload.value
+    item.updated_by_id = actor.id
+  else:
+    item = AppSetting(key=key, value=payload.value, updated_by_id=actor.id)
+    db.add(item)
+  record_audit(db, request, actor, "setting.updated", "setting", key, before=before, after=payload.value)
+  db.commit()
+  return {"key": key, "value": item.value}
+
+
+@app.get("/api/notifications")
+def list_notifications(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 50):
+  rows = db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(min(max(limit, 1), 100)))
+  return [{"id": row.id, "kind": row.kind, "title": row.title, "body": row.body, "entityType": row.entity_type, "entityId": row.entity_id, "readAt": row.read_at.isoformat() if row.read_at else None, "createdAt": row.created_at.isoformat()} for row in rows]
+
+
+@app.post("/api/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def mark_notification_read(notification_id: str, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  item = db.get(Notification, notification_id)
+  if not item or item.user_id != user.id:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+  item.read_at = item.read_at or utcnow()
+  db.commit()
 
 
 @app.get("/api/audit")
