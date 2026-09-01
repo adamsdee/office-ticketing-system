@@ -1,9 +1,11 @@
 from datetime import timedelta
+from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import EmailOutbox, Notification, Ticket, TicketHistory, User, utcnow
+from .models import EmailOutbox, JobLease, Notification, Ticket, TicketHistory, User, utcnow
 
 
 ACTIVE_STATUSES = {"Open", "In Progress", "Waiting for User", "Reopened"}
@@ -28,25 +30,55 @@ def queue_email(db: Session, recipient: str, subject: str, body: str, kind: str,
     db.add(EmailOutbox(recipient=recipient, subject=subject, text_body=body, kind=kind, entity_id=entity_id))
 
 
-def process_sla(db: Session) -> dict[str, int]:
+def _acquire_lease(db: Session, name: str, owner: str, lifetime: timedelta) -> bool:
   now = utcnow()
-  counts = {"late_notifications": 0, "closed_tickets": 0}
-  active = db.scalars(select(Ticket).where(Ticket.status.in_(ACTIVE_STATUSES), Ticket.timer_paused_at.is_(None), Ticket.due_at <= now))
-  admins = list(db.scalars(select(User).where(User.role.in_(["super_admin", "admin"]), User.active.is_(True), User.archived.is_(False))))
-  for ticket in active:
-    recipients = {ticket.assigned_to_id} if ticket.assigned_to_id else {user.id for user in admins}
-    for user_id in recipients - {None}:
-      if ensure_notification(db, user_id, "ticket_late", f"Ticket {ticket.id} is late", ticket.title, ticket.id):
-        counts["late_notifications"] += 1
-        user = db.get(User, user_id)
-        if user and user.email:
-          queue_email(db, user.email, f"Late ticket: {ticket.id}", f"{ticket.title}\n\nThis ticket has passed its treatment deadline.", "ticket_late", ticket.id)
-  resolved = db.scalars(select(Ticket).where(Ticket.status == "Resolved", Ticket.resolved_at.is_not(None), Ticket.resolved_at <= now - timedelta(hours=24)))
-  for ticket in resolved:
-    ticket.status = "Closed"
-    ticket.closed_at = now
-    db.add(TicketHistory(ticket_id=ticket.id, actor_id=None, action="Auto-closed after 24-hour requester confirmation window", details={"source": "sla_job"}))
-    ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket.id} was closed", ticket.title, ticket.id)
-    counts["closed_tickets"] += 1
+  claimed = db.execute(update(JobLease).where(
+    JobLease.name == name,
+    (JobLease.expires_at <= now) | (JobLease.owner == owner),
+  ).values(owner=owner, expires_at=now + lifetime, updated_at=now))
+  if claimed.rowcount:
+    db.commit()
+    return True
+  try:
+    db.add(JobLease(name=name, owner=owner, expires_at=now + lifetime, updated_at=now))
+    db.commit()
+    return True
+  except IntegrityError:
+    db.rollback()
+    return False
+
+
+def _release_lease(db: Session, name: str, owner: str) -> None:
+  db.rollback()
+  db.execute(delete(JobLease).where(JobLease.name == name, JobLease.owner == owner))
   db.commit()
-  return counts
+
+
+def process_sla(db: Session, *, owner: str | None = None) -> dict[str, int]:
+  owner = owner or f"sla-{uuid4().hex}"
+  if not _acquire_lease(db, "sla_processor", owner, timedelta(minutes=30)):
+    return {"late_notifications": 0, "closed_tickets": 0, "skipped": 1}
+  now = utcnow()
+  counts = {"late_notifications": 0, "closed_tickets": 0, "skipped": 0}
+  try:
+    active = db.scalars(select(Ticket).where(Ticket.status.in_(ACTIVE_STATUSES), Ticket.timer_paused_at.is_(None), Ticket.due_at <= now))
+    admins = list(db.scalars(select(User).where(User.role.in_(["super_admin", "admin"]), User.active.is_(True), User.archived.is_(False))))
+    for ticket in active:
+      recipients = {ticket.assigned_to_id} if ticket.assigned_to_id else {user.id for user in admins}
+      for user_id in recipients - {None}:
+        if ensure_notification(db, user_id, "ticket_late", f"Ticket {ticket.id} is late", ticket.title, ticket.id):
+          counts["late_notifications"] += 1
+          user = db.get(User, user_id)
+          if user and user.email:
+            queue_email(db, user.email, f"Late ticket: {ticket.id}", f"{ticket.title}\n\nThis ticket has passed its treatment deadline.", "ticket_late", ticket.id)
+    resolved = db.scalars(select(Ticket).where(Ticket.status == "Resolved", Ticket.resolved_at.is_not(None), Ticket.resolved_at <= now - timedelta(hours=24)))
+    for ticket in resolved:
+      ticket.status = "Closed"
+      ticket.closed_at = now
+      db.add(TicketHistory(ticket_id=ticket.id, actor_id=None, action="Auto-closed after 24-hour requester confirmation window", details={"source": "sla_job"}))
+      ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket.id} was closed", ticket.title, ticket.id)
+      counts["closed_tickets"] += 1
+    db.commit()
+    return counts
+  finally:
+    _release_lease(db, "sla_processor", owner)

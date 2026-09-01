@@ -43,7 +43,7 @@ Liveness checks process availability. Readiness checks database connectivity. `/
 
 Production application logs are newline-delimited JSON containing event name, request ID, method, path, status, and duration. Request bodies, query strings, cookies, authorization headers, and password-reset tokens are deliberately excluded. Send stdout/stderr to the hosting platform's restricted log service, configure retention, and alert on `request_failed` events and sustained 5xx responses.
 
-Run `python -m scripts.process_sla` and `python -m scripts.send_email_outbox` from a single scheduled worker. Run `python -m scripts.cleanup_security_state` daily to remove expired transient authentication records; it deliberately preserves audit and ticket history. Alert on repeated job failures, readiness failure, an increasing pending outbox, and database capacity.
+Run `python -m scripts.process_sla` and `python -m scripts.send_email_outbox` from scheduled workers. SLA execution uses an exclusive, time-bounded database lease, and each email is atomically claimed, so overlapping invocations do not duplicate work. Abandoned email claims become eligible again after ten minutes. Run `python -m scripts.cleanup_security_state` daily to remove expired transient authentication records; it deliberately preserves audit and ticket history. Alert on repeated job failures, readiness failure, an increasing pending outbox, and database capacity.
 
 When operating behind a reverse proxy, set `BUYBETTER_TRUSTED_PROXY_IPS` to a JSON list containing only that proxy's IP addresses or CIDRs. The application ignores `X-Forwarded-For` from every other source. Never trust an internet-wide CIDR.
 

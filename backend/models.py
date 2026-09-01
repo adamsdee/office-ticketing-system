@@ -275,5 +275,16 @@ class EmailOutbox(Base):
   attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
   available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
   sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+  claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+  claimed_by: Mapped[str | None] = mapped_column(String(120), index=True)
   last_error: Mapped[str | None] = mapped_column(Text)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class JobLease(Base):
+  __tablename__ = "job_leases"
+
+  name: Mapped[str] = mapped_column(String(120), primary_key=True)
+  owner: Mapped[str] = mapped_column(String(120), nullable=False)
+  expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+  updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
