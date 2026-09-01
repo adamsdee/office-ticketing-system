@@ -62,7 +62,7 @@ jobs:
           retention-days: 30
       - name: Generate SPDX SBOM
         if: always()
-        uses: anchore/sbom-action@v0.24.0
+        uses: anchore/sbom-action@v0.24.2
         with:
           image: buybetter-service-desk:security
           format: spdx-json

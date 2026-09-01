@@ -92,7 +92,7 @@ jobs:
           exit-code: "1"
 
       - name: Generate release SBOM
-        uses: anchore/sbom-action@v0.24.0
+        uses: anchore/sbom-action@v0.24.2
         with:
           image: release-image:scan
           format: spdx-json
