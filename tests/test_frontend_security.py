@@ -30,6 +30,12 @@ class FrontendSecurityTests(unittest.TestCase):
       marker = f'<dialog id="{dialog_id}" aria-labelledby='
       self.assertIn(marker, self.html)
 
+  def test_incremental_sync_prevents_overlapping_requests(self):
+    self.assertIn("if (!backendAvailable || syncInFlight || !syncCursor) return", self.javascript)
+    self.assertIn("/api/sync?since=", self.javascript)
+    self.assertIn("syncInFlight = false", self.javascript)
+    self.assertNotIn("setInterval(fetchRealtimeUpdates, 15000)", self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

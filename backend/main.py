@@ -2,7 +2,9 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import compare_digest
+from time import perf_counter
 from uuid import uuid4
+import logging
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -23,6 +25,7 @@ from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, requir
 from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 from .sla import ensure_notification, queue_email
+from .logging_config import configure_logging
 
 
 ALLOWED_TRANSITIONS = {
@@ -91,6 +94,8 @@ async def lifespan(_app: FastAPI):
 
 
 settings = get_settings()
+configure_logging(settings.is_production)
+logger = logging.getLogger("buybetter.api")
 app = FastAPI(
   title="BuyBetter Service Desk API",
   version="2.0.0",
@@ -103,11 +108,26 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 
 @app.middleware("http")
 async def production_guards(request: Request, call_next):
-  request.state.request_id = request.headers.get("X-Request-ID", uuid4().hex)
+  supplied_request_id = request.headers.get("X-Request-ID", "")
+  request.state.request_id = supplied_request_id if 1 <= len(supplied_request_id) <= 64 and all(
+    char.isalnum() or char in "-_" for char in supplied_request_id
+  ) else uuid4().hex
+  started = perf_counter()
   content_length = request.headers.get("content-length")
-  if content_length and int(content_length) > settings.max_request_bytes:
-    return Response("Request too large", status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
-  response = await call_next(request)
+  if content_length:
+    try:
+      if int(content_length) > settings.max_request_bytes:
+        return Response("Request too large", status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+    except ValueError:
+      return Response("Invalid Content-Length", status_code=status.HTTP_400_BAD_REQUEST)
+  try:
+    response = await call_next(request)
+  except Exception:
+    logger.exception("request_failed", extra={
+      "request_id": request.state.request_id, "method": request.method, "path": request.url.path,
+      "duration_ms": round((perf_counter() - started) * 1000, 2),
+    })
+    raise
   response.headers["X-Request-ID"] = request.state.request_id
   response.headers["Cache-Control"] = "no-store"
   response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
@@ -115,6 +135,10 @@ async def production_guards(request: Request, call_next):
   response.headers["X-Content-Type-Options"] = "nosniff"
   response.headers["X-Frame-Options"] = "DENY"
   response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+  logger.info("request_completed", extra={
+    "request_id": request.state.request_id, "method": request.method, "path": request.url.path,
+    "status_code": response.status_code, "duration_ms": round((perf_counter() - started) * 1000, 2),
+  })
   return response
 
 
@@ -286,6 +310,48 @@ def client_user(user: User) -> dict:
   }
 
 
+def client_asset(item: Asset) -> dict:
+  return {
+    "id": item.id, "device": item.device, "brandModel": item.brand_model, "serialNumber": item.serial_number,
+    "os": item.operating_system, "status": item.status, "condition": item.condition, "remark": item.remark,
+    "currentUser": item.assigned_to_text, "assignedUserId": item.assigned_user_id,
+    "assignedDate": item.assigned_date.isoformat() if item.assigned_date else "",
+    "returnedDate": item.returned_date.isoformat() if item.returned_date else "", "history": [], "version": item.version,
+  }
+
+
+def scoped_ticket_query(db: Session, user: User):
+  query = select(Ticket)
+  if user.role == "user":
+    return query.where(Ticket.requester_id == user.id)
+  if user.role == "team_lead":
+    members = team_member_ids(db, user)
+    return query.where(or_(Ticket.requester_id == user.id, Ticket.assigned_to_id == user.id, Ticket.requester_id.in_(members)))
+  return query
+
+
+def scoped_people_query(user: User):
+  if user.role in MANAGER_ROLES:
+    return select(User)
+  if user.role == "team_lead":
+    return select(User).where(or_(User.id == user.id, User.lead_id == user.id))
+  return select(User).where(User.id == user.id)
+
+
+def audit_rows_for(db: Session, user: User, since: datetime | None = None, limit: int = 250) -> list[dict]:
+  if user.role not in MANAGER_ROLES:
+    return []
+  query = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit)
+  if since:
+    query = query.where(AuditEvent.created_at > since)
+  if user.role == "admin":
+    query = query.where(or_(AuditEvent.actor_id.is_(None), AuditEvent.actor_id.not_in(select(User.id).where(User.role == "super_admin"))))
+  return [{
+    "id": item.id, "actorId": item.actor_id, "action": item.action,
+    "details": f"{item.entity_type} {item.entity_id or ''}".strip(), "at": item.created_at.isoformat(),
+  } for item in db.scalars(query)]
+
+
 def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
   result = ticket_dict(ticket)
   result["comments"] = [{
@@ -309,18 +375,9 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
 
 @app.get("/api/bootstrap")
 def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  members = team_member_ids(db, user)
-  ticket_query = select(Ticket).order_by(Ticket.created_at.desc())
-  if user.role == "user":
-    ticket_query = ticket_query.where(Ticket.requester_id == user.id)
-  elif user.role == "team_lead":
-    ticket_query = ticket_query.where(or_(Ticket.requester_id == user.id, Ticket.assigned_to_id == user.id, Ticket.requester_id.in_(members)))
-  if user.role in MANAGER_ROLES:
-    people_query = select(User).order_by(User.first_name, User.last_name)
-  elif user.role == "team_lead":
-    people_query = select(User).where(or_(User.id == user.id, User.lead_id == user.id))
-  else:
-    people_query = select(User).where(User.id == user.id)
+  server_time = utcnow()
+  ticket_query = scoped_ticket_query(db, user).order_by(Ticket.created_at.desc())
+  people_query = scoped_people_query(user).order_by(User.first_name, User.last_name)
   people = list(db.scalars(people_query))
   tickets = list(db.scalars(ticket_query))
   lookup_rows = list(db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order)))
@@ -330,23 +387,9 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
   articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title)))
   assets = []
   if user.role in MANAGER_ROLES:
-    assets = [{
-      "id": item.id, "device": item.device, "brandModel": item.brand_model, "serialNumber": item.serial_number,
-      "os": item.operating_system, "status": item.status, "condition": item.condition, "remark": item.remark,
-      "currentUser": item.assigned_to_text, "assignedUserId": item.assigned_user_id,
-      "assignedDate": item.assigned_date.isoformat() if item.assigned_date else "",
-      "returnedDate": item.returned_date.isoformat() if item.returned_date else "", "history": [], "version": item.version,
-    } for item in db.scalars(select(Asset).where(Asset.archived_at.is_(None)).order_by(Asset.created_at.desc()))]
+    assets = [client_asset(item) for item in db.scalars(select(Asset).where(Asset.archived_at.is_(None)).order_by(Asset.created_at.desc()))]
   settings_rows = {item.key: item.value for item in db.scalars(select(AppSetting))} if user.role in MANAGER_ROLES else {}
-  audit_rows = []
-  if user.role in MANAGER_ROLES:
-    audit_query = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(250)
-    if user.role == "admin":
-      audit_query = audit_query.where(or_(AuditEvent.actor_id.is_(None), AuditEvent.actor_id.not_in(select(User.id).where(User.role == "super_admin"))))
-    audit_rows = [{
-      "id": item.id, "actorId": item.actor_id, "action": item.action,
-      "details": f"{item.entity_type} {item.entity_id or ''}".strip(), "at": item.created_at.isoformat(),
-    } for item in db.scalars(audit_query)]
+  audit_rows = audit_rows_for(db, user)
   return {
     "currentUser": client_user(user), "people": [client_user(item) for item in people],
     "tickets": [client_ticket(db, item, user) for item in tickets], "assets": assets,
@@ -356,6 +399,49 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
     "capabilities": {"attachments": settings.attachments_enabled},
+    "serverTime": server_time.isoformat(),
+  }
+
+
+@app.get("/api/sync")
+def incremental_sync(since: datetime, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  if since.tzinfo is None:
+    since = since.replace(tzinfo=UTC)
+  else:
+    since = since.astimezone(UTC)
+  server_time = utcnow()
+  tickets = list(db.scalars(scoped_ticket_query(db, user).where(Ticket.updated_at > since).order_by(Ticket.updated_at)))
+  people = list(db.scalars(scoped_people_query(user).where(User.updated_at > since).order_by(User.updated_at)))
+  assets = []
+  archived_asset_ids = []
+  if user.role in MANAGER_ROLES:
+    assets = [client_asset(item) for item in db.scalars(select(Asset).where(Asset.updated_at > since, Asset.archived_at.is_(None)).order_by(Asset.updated_at))]
+    archived_asset_ids = list(db.scalars(select(Asset.id).where(Asset.archived_at > since)))
+  articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.updated_at > since, KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.updated_at)))
+  lookup_changed = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.updated_at > since)) or 0
+  lookups = None
+  if lookup_changed:
+    lookups = {}
+    for row in db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order)):
+      lookups.setdefault(row.kind, []).append(row.value)
+  settings_payload = None
+  if user.role in MANAGER_ROLES and (db.scalar(select(func.count(AppSetting.key)).where(AppSetting.updated_at > since)) or 0):
+    rows = {item.key: item.value for item in db.scalars(select(AppSetting))}
+    settings_payload = {
+      "notificationSettings": rows.get("notificationSettings", {}),
+      "timeSettings": rows.get("timeSettings", {}),
+      "assetCounterConfig": rows.get("assetCounterConfig", {}).get("values", []),
+    }
+  return {
+    "serverTime": server_time.isoformat(),
+    "tickets": [client_ticket(db, item, user) for item in tickets],
+    "people": [client_user(item) for item in people],
+    "assets": assets,
+    "archivedAssetIds": archived_asset_ids,
+    "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
+    "lookups": lookups,
+    "activityLogs": audit_rows_for(db, user, since=since),
+    "settings": settings_payload,
   }
 
 
@@ -448,6 +534,7 @@ def add_comment(ticket_id: str, payload: CommentCreate, request: Request, user: 
   if payload.internal and user.role not in {"super_admin", "admin", "team_lead"}:
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal notes require support access")
   comment = TicketComment(ticket_id=ticket.id, author_id=user.id, body=payload.body.strip(), internal=payload.internal)
+  ticket.updated_at = utcnow()
   db.add(comment)
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Added internal note" if payload.internal else "Added comment", details={"comment_id": comment.id}))
   record_audit(db, request, user, "ticket.comment_created", "ticket", ticket.id, after={"comment_id": comment.id, "internal": payload.internal})
@@ -487,6 +574,7 @@ async def upload_attachment(
     ticket_id=ticket.id, uploaded_by_id=user.id, original_name=original_name, stored_name=stored_name,
     content_type=content_type, size_bytes=len(content), sha256=content_hash(content), scan_status=scan_status,
   )
+  ticket.updated_at = utcnow()
   db.add(attachment)
   try:
     db.flush()

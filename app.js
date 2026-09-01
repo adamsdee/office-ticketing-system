@@ -288,6 +288,8 @@ let notificationsInitialized = false;
 let audioContext = null;
 let csrfToken = "";
 let attachmentsEnabled = false;
+let syncCursor = "";
+let syncInFlight = false;
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
   return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
@@ -608,21 +610,50 @@ async function hydrateFromBackend() {
 
 function startRealtimeSync() {
   if (!backendAvailable || syncTimer) return;
-  syncTimer = setInterval(fetchRealtimeUpdates, 15000);
+  syncTimer = setInterval(fetchRealtimeUpdates, SYNC_INTERVAL_MS);
 }
 
 async function fetchRealtimeUpdates() {
-  if (!backendAvailable) return;
+  if (!backendAvailable || syncInFlight || !syncCursor) return;
+  syncInFlight = true;
   try {
-    const response = await fetch(`${API_BASE}/api/bootstrap`, { cache: "no-store", credentials: "same-origin" });
+    const response = await fetch(`${API_BASE}/api/sync?since=${encodeURIComponent(syncCursor)}`, { cache: "no-store", credentials: "same-origin" });
     if (response.status === 401) return logout(false);
-    if (!response.ok) throw new Error("Backend unavailable");
-    applyBootstrap(await response.json());
+    if (!response.ok) throw new Error("Incremental synchronization failed");
+    applyIncrementalSync(await response.json());
   } catch (_error) {
-    backendAvailable = false;
-    if (syncTimer) clearInterval(syncTimer);
-    syncTimer = null;
+    // Keep the interval alive; transient network and proxy failures should recover automatically.
+  } finally {
+    syncInFlight = false;
   }
+}
+
+function mergeRecords(existing, changed) {
+  const records = new Map((existing || []).map((item) => [item.id, item]));
+  (changed || []).forEach((item) => records.set(item.id, item));
+  return [...records.values()];
+}
+
+function applyIncrementalSync(payload) {
+  const archivedAssets = new Set(payload.archivedAssetIds || []);
+  const settingsUpdate = payload.settings || {};
+  applyingRemoteState = true;
+  state = normalizeState({
+    ...state,
+    people: mergeRecords(state.people, payload.people),
+    tickets: mergeRecords(state.tickets, payload.tickets),
+    assets: mergeRecords(state.assets.filter((item) => !archivedAssets.has(item.id)), payload.assets),
+    articles: mergeRecords(state.articles, payload.articles),
+    lookups: payload.lookups || state.lookups,
+    activityLogs: mergeRecords(state.activityLogs, payload.activityLogs).slice(-250),
+    notificationSettings: settingsUpdate.notificationSettings || state.notificationSettings,
+    timeSettings: settingsUpdate.timeSettings || state.timeSettings,
+    assetCounterConfig: settingsUpdate.assetCounterConfig || state.assetCounterConfig,
+  });
+  syncCursor = payload.serverTime || syncCursor;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  applyingRemoteState = false;
+  if (currentUser()) renderCurrentView();
 }
 
 function applyBootstrap(payload) {
@@ -635,6 +666,7 @@ function applyBootstrap(payload) {
   };
   applyingRemoteState = true;
   attachmentsEnabled = payload.capabilities?.attachments === true;
+  syncCursor = payload.serverTime || new Date().toISOString();
   state = {
     ...normalizeState({
       ...state,

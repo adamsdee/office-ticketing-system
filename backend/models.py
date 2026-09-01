@@ -28,6 +28,7 @@ class VersionMixin:
 
 class User(Base, TimestampMixin, VersionMixin):
   __tablename__ = "users"
+  __table_args__ = (Index("ix_users_lead_updated", "lead_id", "updated_at"),)
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("USR"))
   username: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
@@ -102,6 +103,10 @@ class PasswordResetToken(Base):
 
 class Ticket(Base, TimestampMixin, VersionMixin):
   __tablename__ = "tickets"
+  __table_args__ = (
+    Index("ix_tickets_requester_updated", "requester_id", "updated_at"),
+    Index("ix_tickets_assignee_updated", "assigned_to_id", "updated_at"),
+  )
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True)
   title: Mapped[str] = mapped_column(String(240), nullable=False)
@@ -164,6 +169,7 @@ class TicketAttachment(Base):
 
 class Asset(Base, TimestampMixin, VersionMixin):
   __tablename__ = "assets"
+  __table_args__ = (Index("ix_assets_updated", "updated_at"),)
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True)
   asset_tag: Mapped[str | None] = mapped_column(String(120), unique=True)
@@ -195,6 +201,7 @@ class AssetHistory(Base):
 
 class KnowledgeArticle(Base, TimestampMixin, VersionMixin):
   __tablename__ = "knowledge_articles"
+  __table_args__ = (Index("ix_articles_published_updated", "published", "updated_at"),)
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("ART"))
   title: Mapped[str] = mapped_column(String(240), unique=True, nullable=False)
@@ -207,7 +214,7 @@ class KnowledgeArticle(Base, TimestampMixin, VersionMixin):
 
 class LookupValue(Base, TimestampMixin):
   __tablename__ = "lookup_values"
-  __table_args__ = (UniqueConstraint("kind", "value", name="uq_lookup_kind_value"),)
+  __table_args__ = (UniqueConstraint("kind", "value", name="uq_lookup_kind_value"), Index("ix_lookups_updated", "updated_at"))
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("LKP"))
   kind: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
@@ -221,7 +228,7 @@ class AppSetting(Base):
 
   key: Mapped[str] = mapped_column(String(120), primary_key=True)
   value: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-  updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+  updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, index=True, nullable=False)
   updated_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 

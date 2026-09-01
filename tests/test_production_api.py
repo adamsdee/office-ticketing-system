@@ -88,6 +88,13 @@ class ProductionApiTests(unittest.TestCase):
   def test_protected_endpoint_requires_authentication(self):
     self.assertEqual(self.client.get("/api/tickets").status_code, 401)
 
+  def test_request_id_is_bounded_and_malformed_content_length_is_rejected(self):
+    response = self.client.get("/api/health/live", headers={"X-Request-ID": "x" * 500})
+    self.assertEqual(response.status_code, 200)
+    self.assertEqual(len(response.headers["X-Request-ID"]), 32)
+    malformed = self.client.post("/api/auth/login", content=b"{}", headers={"Content-Length": "invalid"})
+    self.assertEqual(malformed.status_code, 400)
+
   def test_health_probes_and_protected_metrics(self):
     self.assertEqual(self.client.get("/api/health/live").status_code, 200)
     self.assertEqual(self.client.get("/api/health/ready").status_code, 200)
@@ -131,6 +138,28 @@ class ProductionApiTests(unittest.TestCase):
     response = self.client.get("/api/tickets")
     self.assertEqual(response.status_code, 200)
     self.assertEqual([ticket["id"] for ticket in response.json()], ["TK-ONE"])
+
+  def test_incremental_sync_returns_only_changed_scoped_records(self):
+    csrf = self.login()
+    bootstrap = self.client.get("/api/bootstrap")
+    self.assertEqual(bootstrap.status_code, 200)
+    cursor = bootstrap.json()["serverTime"]
+    comment = self.client.post(
+      "/api/tickets/TK-ONE/comments", json={"body": "Incremental update", "internal": False},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(comment.status_code, 201, comment.text)
+    response = self.client.get("/api/sync", params={"since": cursor})
+    self.assertEqual(response.status_code, 200, response.text)
+    payload = response.json()
+    self.assertEqual([ticket["id"] for ticket in payload["tickets"]], ["TK-ONE"])
+    self.assertEqual(payload["tickets"][0]["comments"][-1]["body"], "Incremental update")
+    self.assertNotIn("TK-TWO", response.text)
+    self.assertIn("serverTime", payload)
+
+  def test_incremental_sync_requires_valid_timestamp(self):
+    self.login()
+    self.assertEqual(self.client.get("/api/sync", params={"since": "not-a-date"}).status_code, 422)
 
   def test_bootstrap_is_role_scoped_and_contains_no_password_data(self):
     self.login()
