@@ -37,6 +37,24 @@ $env:BUYBETTER_SMOKE_PASSWORD='<from secret store>'
 
 Do not store the smoke-test password in the repository or shell profile.
 
+Before approving a production release, run the read-only load gate against a
+production-like environment with representative ticket volume. The defaults
+send 300 requests at concurrency 20 and require p95 latency at or below 750 ms
+with no more than a 1% error rate:
+
+```powershell
+$env:BUYBETTER_LOAD_USERNAME='deployment-load-test'
+$env:BUYBETTER_LOAD_PASSWORD='<from secret store>'
+.venv\Scripts\python.exe -m scripts.load_test https://support.example.com
+Remove-Item Env:BUYBETTER_LOAD_USERNAME
+Remove-Item Env:BUYBETTER_LOAD_PASSWORD
+```
+
+Use a dedicated least-privilege account and never run the gate against an
+environment where its traffic could disrupt users. Record the result with the
+release evidence. Adjust thresholds only from measured business requirements
+and an agreed capacity target, not merely to make a failing run pass.
+
 The Compose file is a production-like reference. Put a TLS proxy in front of it before internet exposure; its application port binds to localhost.
 
 ## Monitoring and scheduled jobs
