@@ -4,6 +4,7 @@ import os
 import sqlite3
 import time
 import zipfile
+from contextlib import closing
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +17,8 @@ DATA_DIR = Path(os.environ.get("BUYBETTER_DATA_DIR", ROOT / "data"))
 DB_PATH = DATA_DIR / "buybetter_service_desk.db"
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
+MAX_JSON_BODY_BYTES = int(os.environ.get("MAX_JSON_BODY_BYTES", str(5 * 1024 * 1024)))
+MAX_ASSET_UPLOAD_BYTES = int(os.environ.get("MAX_ASSET_UPLOAD_BYTES", str(20 * 1024 * 1024)))
 
 
 def get_connection() -> sqlite3.Connection:
@@ -47,7 +50,7 @@ def next_version() -> str:
 
 
 def read_state() -> dict:
-  with get_connection() as conn:
+  with closing(get_connection()) as conn:
     row = conn.execute("SELECT state_json, version, updated_at FROM app_state WHERE id=1").fetchone()
   if not row:
     return {"state": None, "version": None, "updated_at": None}
@@ -62,7 +65,7 @@ def write_state(state: dict) -> dict:
   version = next_version()
   updated_at = time.strftime("%Y-%m-%d %H:%M:%S")
   state_json = json.dumps(state, separators=(",", ":"))
-  with get_connection() as conn:
+  with closing(get_connection()) as conn:
     conn.execute(
       """INSERT INTO app_state (id, state_json, version, updated_at)
          VALUES (1, ?, ?, ?)
@@ -124,19 +127,25 @@ def cell_value(cell, shared_strings: list[str], namespace: dict) -> str:
 
 
 class BuyBetterHandler(SimpleHTTPRequestHandler):
-  server_version = "BuyBetterServiceDesk/1.0"
+  server_version = "BuyBetterServiceDesk"
+  sys_version = ""
 
   def __init__(self, *args, **kwargs):
     super().__init__(*args, directory=str(ROOT), **kwargs)
 
   def end_headers(self):
     self.send_header("Cache-Control", "no-store")
+    self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+    self.send_header("Referrer-Policy", "no-referrer")
+    self.send_header("X-Content-Type-Options", "nosniff")
+    self.send_header("X-Frame-Options", "DENY")
+    self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     super().end_headers()
 
   def do_GET(self):
     parsed = urlparse(self.path)
     if parsed.path == "/api/health":
-      return self.send_json({"ok": True, "database": str(DB_PATH)})
+      return self.send_json({"ok": True})
     if parsed.path == "/api/state":
       return self.send_json(read_state())
     if parsed.path == "/":
@@ -147,15 +156,13 @@ class BuyBetterHandler(SimpleHTTPRequestHandler):
     parsed = urlparse(self.path)
     if parsed.path == "/api/parse-assets":
       try:
-        length = int(self.headers.get("Content-Length", "0"))
-        return self.send_json({"ok": True, "rows": parse_xlsx_rows(self.rfile.read(length))})
+        return self.send_json({"ok": True, "rows": parse_xlsx_rows(self.read_body(MAX_ASSET_UPLOAD_BYTES))})
       except Exception as exc:
         return self.send_json({"ok": False, "error": str(exc)}, status=400)
     if parsed.path != "/api/state":
       return self.send_error(404, "Not found")
     try:
-      length = int(self.headers.get("Content-Length", "0"))
-      body = self.rfile.read(length).decode("utf-8")
+      body = self.read_body(MAX_JSON_BODY_BYTES).decode("utf-8")
       payload = json.loads(body or "{}")
       state = payload.get("state")
       if not isinstance(state, dict):
@@ -163,6 +170,15 @@ class BuyBetterHandler(SimpleHTTPRequestHandler):
       return self.send_json(write_state(state))
     except Exception as exc:
       return self.send_json({"ok": False, "error": str(exc)}, status=400)
+
+  def read_body(self, maximum_bytes: int) -> bytes:
+    raw_length = self.headers.get("Content-Length")
+    if raw_length is None:
+      raise ValueError("Content-Length is required")
+    length = int(raw_length)
+    if length < 0 or length > maximum_bytes:
+      raise ValueError(f"Request body exceeds the {maximum_bytes}-byte limit")
+    return self.rfile.read(length)
 
   def send_json(self, payload: dict, status: int = 200):
     encoded = json.dumps(payload).encode("utf-8")

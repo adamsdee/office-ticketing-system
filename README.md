@@ -27,6 +27,9 @@ BuyBetter Service Desk is a standalone browser-based prototype for an internal h
 
 ### Recommended backend mode
 
+Python 3.13 or newer is recommended. No third-party packages are required for
+the current prototype backend.
+
 Run the backend server:
 
 ```powershell
@@ -44,6 +47,18 @@ The backend creates this SQLite database automatically:
 
 ```text
 data/buybetter_service_desk.db
+```
+
+Copy `.env.example` values into your deployment configuration as needed. The
+current standard-library server reads environment variables from the process;
+it does not load `.env` files automatically.
+
+### Tests
+
+Run the backend regression tests with:
+
+```powershell
+python -m unittest discover -s tests -v
 ```
 
 ### Static fallback
