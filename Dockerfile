@@ -13,6 +13,7 @@ RUN addgroup --system buybetter && adduser --system --ingroup buybetter buybette
 COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --requirement /app/requirements.txt \
     && python -m pip install --upgrade "msgpack>=1.2.1,<2" "setuptools>=78.1.1" \
+    && find /usr/local/lib/python3.13/site-packages -maxdepth 1 -type d \( -name 'msgpack-1.1.2.dist-info' -o -name 'setuptools-70.3.0.dist-info' \) -exec rm -rf '{}' + \
     && python -c "from importlib.metadata import version; assert tuple(map(int, version('msgpack').split('.')[:3])) >= (1, 2, 1); assert tuple(map(int, version('setuptools').split('.')[:3])) >= (78, 1, 1)"
 
 COPY . /app
