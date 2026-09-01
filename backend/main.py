@@ -14,7 +14,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audit import record_audit
-from .auth import authenticate, client_ip, get_active_user, get_current_session, get_current_user, require_csrf
+from .auth import authenticate, client_ip, enforce_rate_limit, get_active_user, get_current_session, get_current_user, require_csrf
 from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
 from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
@@ -164,10 +164,18 @@ def change_password(
 @app.post("/api/auth/request-password-reset", status_code=status.HTTP_202_ACCEPTED)
 def request_password_reset(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)):
   identity = payload.identity.strip().lower()
+  enforce_rate_limit(
+    db, action="password_reset", identity=identity, ip_address_value=client_ip(request), limit=5, window_minutes=60,
+  )
   user = db.scalar(select(User).where(or_(func.lower(User.username) == identity, func.lower(User.email) == identity)))
   if user and user.active and not user.archived:
+    now = utcnow()
+    db.query(PasswordResetToken).filter(
+      PasswordResetToken.user_id == user.id,
+      PasswordResetToken.used_at.is_(None),
+    ).update({"used_at": now})
     raw_token = new_secret()
-    reset = PasswordResetToken(user_id=user.id, token_hash=token_hash(raw_token), expires_at=utcnow() + timedelta(minutes=30))
+    reset = PasswordResetToken(user_id=user.id, token_hash=token_hash(raw_token), expires_at=now + timedelta(minutes=30))
     db.add(reset)
     db.add(EmailOutbox(
       recipient=user.email, subject="Reset your BuyBetter Service Desk password",
@@ -175,7 +183,7 @@ def request_password_reset(payload: PasswordResetRequest, request: Request, db: 
       kind="password_reset", entity_id=reset.id,
     ))
     record_audit(db, request, user, "auth.password_reset_requested", "user", user.id)
-    db.commit()
+  db.commit()
   return {"ok": True, "message": "If the account exists, reset instructions will be sent"}
 
 

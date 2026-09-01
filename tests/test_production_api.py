@@ -4,12 +4,12 @@ from datetime import timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app, settings
-from backend.models import EmailOutbox, Notification, PasswordResetToken, Ticket, User, utcnow
+from backend.models import EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, User, utcnow
 from backend.security import password_hasher
 from backend.sla import process_sla
 
@@ -62,6 +62,7 @@ class ProductionApiTests(unittest.TestCase):
 
   def tearDown(self):
     settings.metrics_token = None
+    settings.trusted_proxy_ips = []
     self.client.close()
     app.dependency_overrides.clear()
     self.engine.dispose()
@@ -89,6 +90,29 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(response.status_code, 200)
     self.assertIn("HttpOnly", response.headers["set-cookie"])
     self.assertIn("SameSite=strict", response.headers["set-cookie"])
+
+  def test_forwarded_ip_is_used_only_for_a_trusted_proxy(self):
+    self.client.post(
+      "/api/auth/login", json={"username": "missing", "password": "incorrect"},
+      headers={"X-Forwarded-For": "203.0.113.10"},
+    )
+    with self.session_factory() as db:
+      self.assertNotEqual(db.scalar(select(LoginAttempt.ip_address).order_by(LoginAttempt.id.desc())), "203.0.113.10")
+    settings.trusted_proxy_ips = ["testclient"]
+    self.client.post(
+      "/api/auth/login", json={"username": "still-missing", "password": "incorrect"},
+      headers={"X-Forwarded-For": "203.0.113.11, 10.0.0.2"},
+    )
+    with self.session_factory() as db:
+      self.assertEqual(db.scalar(select(LoginAttempt.ip_address).order_by(LoginAttempt.id.desc())), "203.0.113.11")
+
+  def test_password_reset_requests_are_rate_limited(self):
+    for _ in range(5):
+      self.assertEqual(self.client.post("/api/auth/request-password-reset", json={"identity": "unknown"}).status_code, 202)
+    response = self.client.post("/api/auth/request-password-reset", json={"identity": "unknown"})
+    self.assertEqual(response.status_code, 429)
+    with self.session_factory() as db:
+      self.assertEqual(db.scalar(select(func.count(RateLimitEvent.id))), 5)
 
   def test_user_only_sees_own_ticket(self):
     self.login()

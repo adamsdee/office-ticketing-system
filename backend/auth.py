@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address, ip_network
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
 from .database import get_db
-from .models import LoginAttempt, SessionToken, User
+from .models import LoginAttempt, RateLimitEvent, SessionToken, User
 from .security import DUMMY_PASSWORD_HASH, token_hash, verify_password
 
 
@@ -15,7 +16,41 @@ MAX_FAILED_ATTEMPTS = 8
 
 
 def client_ip(request: Request) -> str:
-  return request.client.host if request.client else "unknown"
+  peer = request.client.host if request.client else "unknown"
+  settings = get_settings()
+  trusted = peer in settings.trusted_proxy_ips
+  if not trusted:
+    try:
+      trusted = any(ip_address(peer) in ip_network(value, strict=False) for value in settings.trusted_proxy_ips)
+    except ValueError:
+      trusted = False
+  if trusted:
+    forwarded = request.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
+    try:
+      return str(ip_address(forwarded))
+    except ValueError:
+      pass
+  return peer
+
+
+def enforce_rate_limit(
+  db: Session,
+  *,
+  action: str,
+  identity: str,
+  ip_address_value: str,
+  limit: int,
+  window_minutes: int,
+) -> None:
+  since = datetime.now(UTC) - timedelta(minutes=window_minutes)
+  count = db.scalar(select(func.count(RateLimitEvent.id)).where(
+    RateLimitEvent.action == action,
+    RateLimitEvent.created_at >= since,
+    (RateLimitEvent.identity == identity) | (RateLimitEvent.ip_address == ip_address_value),
+  )) or 0
+  if count >= limit:
+    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests; try again later")
+  db.add(RateLimitEvent(action=action, identity=identity, ip_address=ip_address_value))
 
 
 def ensure_login_allowed(db: Session, identity: str, ip_address: str) -> None:

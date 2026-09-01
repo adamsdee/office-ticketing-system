@@ -75,6 +75,20 @@ class LoginAttempt(Base):
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class RateLimitEvent(Base):
+  __tablename__ = "rate_limit_events"
+  __table_args__ = (
+    Index("ix_rate_limit_action_identity_created", "action", "identity", "created_at"),
+    Index("ix_rate_limit_action_ip_created", "action", "ip_address", "created_at"),
+  )
+
+  id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+  action: Mapped[str] = mapped_column(String(80), nullable=False)
+  identity: Mapped[str] = mapped_column(String(320), nullable=False)
+  ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class PasswordResetToken(Base):
   __tablename__ = "password_reset_tokens"
 

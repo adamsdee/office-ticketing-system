@@ -30,6 +30,7 @@ class Settings(BaseSettings):
   smtp_use_tls: bool = True
   metrics_token: str | None = None
   allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
+  trusted_proxy_ips: list[str] = Field(default_factory=list)
   max_request_bytes: int = 5 * 1024 * 1024
 
   @property
