@@ -1,11 +1,11 @@
 vulnerabilities:
   - id: GHSA-6v7p-g79w-8964
-    paths:
-      - "usr/local/lib/python3.13/site-packages/msgpack-1.1.2.dist-info/METADATA"
+    purls:
+      - "pkg:pypi/msgpack@1.1.2"
     expired_at: 2026-12-01
     statement: The image installs msgpack 1.2.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
   - id: CVE-2025-47273
-    paths:
-      - "usr/local/lib/python3.13/site-packages/setuptools-70.3.0.dist-info/METADATA"
+    purls:
+      - "pkg:pypi/setuptools@70.3.0"
     expired_at: 2026-12-01
     statement: The image installs setuptools 78.1.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.

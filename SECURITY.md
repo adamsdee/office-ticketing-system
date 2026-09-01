@@ -36,8 +36,8 @@ detected even when the application source has not changed. Treat a failed
 scheduled scan as a production incident: assess exposure, upgrade or mitigate,
 rebuild the image, and retain the report with the incident record.
 
-Scanner exceptions must identify an exact finding and package metadata path,
-state why the running application is unaffected, and include an expiration
-date. The Docker build asserts the loaded versions for any package-layer
-metadata exception. Expired exceptions fail the release gate and require a new
-review; they must never be silently extended.
+Scanner exceptions must identify an exact finding and exact affected package
+version (by package URL or metadata path), state why the running application is
+unaffected, and include an expiration date. The Docker build asserts the loaded
+versions for any package-layer metadata exception. Expired exceptions fail the
+release gate and require a new review; they must never be silently extended.
