@@ -15,7 +15,7 @@ BuyBetter Service Desk is a standalone browser-based prototype for an internal h
 - 24-hour treatment countdown on every ticket
 - Late flag for tickets not treated within 24 hours
 - Ticket list, search, filters, detail view, comments, assignment, and status updates
-- Downloadable ticket history; history editing is limited to Super Admin
+- Downloadable, append-only ticket history
 - People and hierarchy view with Team Lead access limited to users under that Team Lead
 - Front-end user creation and profile editing
 - Admin can edit every user except Super Admin; Super Admin can edit all users

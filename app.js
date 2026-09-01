@@ -1791,16 +1791,19 @@ function parseAssetHistoryText(value) {
     });
 }
 
-function customizeAssetCounters() {
+async function customizeAssetCounters() {
   if (!canManage()) return notify("Only Super Admin and Admin can customize asset counters.");
   const current = state.assetCounterConfig.join(", ");
   const next = prompt("Enter device types to count, separated by commas.", current);
   if (next === null) return;
   state.assetCounterConfig = next.split(",").map((item) => item.trim()).filter(Boolean);
   if (!state.assetCounterConfig.some((item) => item.toLowerCase() === "laptop")) state.assetCounterConfig.unshift("Laptop");
-  logActivity(currentUser().id, "asset_counter_updated", `Updated asset counters: ${state.assetCounterConfig.join(", ")}`);
-  saveState();
-  renderAssetCounters();
+  try {
+    await apiRequest("/api/settings/assetCounterConfig", {
+      method: "PUT", body: JSON.stringify({ value: { values: state.assetCounterConfig } }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function isDeviceType(asset, deviceType) {
@@ -2671,21 +2674,12 @@ function openHistoryDialog(ticketId) {
   byId("historyList").innerHTML = ticket.history
     .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${item.action}</strong><p class="meta">${item.at} | ${personName(item.actorId)}</p></article>`)
     .join("");
-  byId("editHistory").hidden = currentRole() !== "super_admin";
+  byId("editHistory").hidden = true;
   showDialog("historyDialog", context);
 }
 
 function editActiveHistory() {
-  if (currentRole() !== "super_admin") return notify("Only Super Admin can edit ticket history.");
-  const ticket = state.tickets.find((item) => item.id === state.activeHistoryTicketId);
-  const currentText = ticket.history.map((item) => `${item.at} | ${personName(item.actorId)} | ${item.action}`).join("\n");
-  const edited = prompt("Edit ticket history. One entry per line.", currentText);
-  if (!edited) return;
-  ticket.history = edited.split("\n").filter(Boolean).map((line) => historyItem(nowText(), currentUser().id, line.trim()));
-  logActivity(currentUser().id, "history_edited", `Edited history for ${ticket.id}`);
-  saveState();
-  openHistoryDialog(ticket.id);
-  renderTicketDetail();
+  notify("Ticket history is append-only and cannot be edited.");
 }
 
 function downloadActiveHistory() {
