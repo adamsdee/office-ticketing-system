@@ -61,4 +61,4 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --tag buybetter-service-desk:${{ github.sha }} .
+      - run: docker build --pull --tag buybetter-service-desk:${{ github.sha }} .

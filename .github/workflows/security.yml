@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build production image
-        run: docker build --tag buybetter-service-desk:security .
+        run: docker build --pull --tag buybetter-service-desk:security .
       - name: Generate vulnerability report
         uses: aquasecurity/trivy-action@v0.35.0
         with:

@@ -12,7 +12,8 @@ RUN addgroup --system buybetter && adduser --system --ingroup buybetter buybette
 
 COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --requirement /app/requirements.txt \
-    && python -m pip uninstall --yes setuptools
+    && python -m pip install --upgrade "msgpack>=1.2.1,<2" "setuptools>=78.1.1" \
+    && python -c "from importlib.metadata import version; assert tuple(map(int, version('msgpack').split('.')[:3])) >= (1, 2, 1); assert tuple(map(int, version('setuptools').split('.')[:3])) >= (78, 1, 1)"
 
 COPY . /app
 RUN mkdir -p /app/data && chown -R buybetter:buybetter /app
