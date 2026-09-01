@@ -13,8 +13,9 @@ with its final environment and complete `docs/launch-checklist.md`.
 
 1. Confirm the commit's CI and Security workflows are green, including the secret scan, vulnerability threshold, PostgreSQL integration test, acceptance test, and container build.
 2. Download and retain the commit-specific SPDX SBOM and vulnerability report with the release record.
-3. Back up the database and confirm the backup completed.
-4. Build an immutable image from the exact release commit.
+3. Follow `docs/releasing.md` to publish a versioned image, verify provenance,
+   and record its immutable digest plus the previous rollback digest.
+4. Back up the database and confirm the backup completed.
 5. Run `alembic upgrade head` as a one-off release task.
 6. On the first deployment only, create the initial administrator as shown below.
 7. Start the image with `python -m backend`.
