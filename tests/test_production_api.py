@@ -372,6 +372,83 @@ class ProductionApiTests(unittest.TestCase):
       self.assertEqual(result["closed_tickets"], 1)
       self.assertEqual(db.get(Ticket, "TK-ONE").status, "Closed")
 
+  def test_critical_ticket_lifecycle_acceptance(self):
+    requester_csrf = self.login()
+    created = self.client.post(
+      "/api/tickets",
+      json={
+        "title": "Finance printer unavailable",
+        "description": "The shared finance printer cannot be reached.",
+        "category": "Hardware",
+        "priority": "High",
+        "impact": "Medium",
+        "urgency": "High",
+        "channel": "Portal",
+        "team": "IT Support",
+      },
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(created.status_code, 201, created.text)
+    ticket = created.json()
+    ticket_id = ticket["id"]
+    self.assertEqual(ticket["assignedToId"], "U-ADMIN")
+
+    comment = self.client.post(
+      f"/api/tickets/{ticket_id}/comments",
+      json={"body": "Printer display shows an offline warning.", "internal": False},
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(comment.status_code, 201, comment.text)
+    attachment = self.client.post(
+      f"/api/tickets/{ticket_id}/attachments",
+      files={"file": ("printer-error.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(attachment.status_code, 201, attachment.text)
+
+    support_client = TestClient(app)
+    self.addCleanup(support_client.close)
+    login = support_client.post("/api/auth/login", json={"username": "admin", "password": "SecureAdmin123!"})
+    self.assertEqual(login.status_code, 200, login.text)
+    support_csrf = login.json()["csrf_token"]
+    support_ticket = next(item for item in support_client.get("/api/tickets").json() if item["id"] == ticket_id)
+    started = support_client.patch(
+      f"/api/tickets/{ticket_id}",
+      json={"version": support_ticket["version"], "status": "In Progress"},
+      headers={"X-CSRF-Token": support_csrf},
+    )
+    self.assertEqual(started.status_code, 200, started.text)
+    internal = support_client.post(
+      f"/api/tickets/{ticket_id}/comments",
+      json={"body": "Restarted the print service.", "internal": True},
+      headers={"X-CSRF-Token": support_csrf},
+    )
+    self.assertEqual(internal.status_code, 201, internal.text)
+    current_ticket = next(item for item in support_client.get("/api/tickets").json() if item["id"] == ticket_id)
+    resolved = support_client.patch(
+      f"/api/tickets/{ticket_id}",
+      json={"version": current_ticket["version"], "status": "Resolved"},
+      headers={"X-CSRF-Token": support_csrf},
+    )
+    self.assertEqual(resolved.status_code, 200, resolved.text)
+
+    requester_view = self.client.get("/api/bootstrap")
+    self.assertEqual(requester_view.status_code, 200, requester_view.text)
+    visible_ticket = next(item for item in requester_view.json()["tickets"] if item["id"] == ticket_id)
+    self.assertEqual(visible_ticket["status"], "Resolved")
+    self.assertEqual([item["body"] for item in visible_ticket["comments"]], ["Printer display shows an offline warning."])
+    self.assertEqual(len(visible_ticket["attachments"]), 1)
+    download = self.client.get(f"/api/tickets/{ticket_id}/attachments/{attachment.json()['id']}")
+    self.assertEqual(download.status_code, 200, download.text)
+    self.assertEqual(download.content, b"%PDF-1.4\n%%EOF")
+    reopened = self.client.post(
+      f"/api/tickets/{ticket_id}/reopen",
+      json={"version": resolved.json()["version"], "reason": "The printer went offline again."},
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(reopened.status_code, 200, reopened.text)
+    self.assertEqual(reopened.json()["status"], "Reopened")
+
   def test_asset_bulk_import_previews_then_commits_atomically(self):
     csrf = self.login("admin", "SecureAdmin123!")
     rows = [{
