@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app, settings
-from backend.models import EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, User, utcnow
+from backend.models import EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, TicketAttachment, User, utcnow
 from backend.security import password_hasher
 from backend.sla import process_sla
 
@@ -18,6 +18,10 @@ class ProductionApiTests(unittest.TestCase):
   def setUp(self):
     self.temp_dir = tempfile.TemporaryDirectory()
     database_path = Path(self.temp_dir.name) / "api.db"
+    self.original_attachment_storage_dir = settings.attachment_storage_dir
+    settings.attachment_storage_dir = Path(self.temp_dir.name) / "attachments"
+    settings.attachments_enabled = True
+    settings.clamav_host = None
     self.engine = create_engine(f"sqlite:///{database_path.as_posix()}", connect_args={"check_same_thread": False})
     self.session_factory = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(self.engine)
@@ -68,6 +72,9 @@ class ProductionApiTests(unittest.TestCase):
   def tearDown(self):
     settings.metrics_token = None
     settings.trusted_proxy_ips = []
+    settings.attachment_storage_dir = self.original_attachment_storage_dir
+    settings.attachments_enabled = True
+    settings.clamav_host = None
     self.client.close()
     app.dependency_overrides.clear()
     self.engine.dispose()
@@ -198,6 +205,42 @@ class ProductionApiTests(unittest.TestCase):
       "/api/tickets/TK-ONE", json={"version": 1, "status": "In Progress"}, headers={"X-CSRF-Token": csrf},
     )
     self.assertEqual(response.status_code, 403)
+
+  def test_attachment_upload_is_private_validated_and_audited(self):
+    csrf = self.login()
+    upload = self.client.post(
+      "/api/tickets/TK-ONE/attachments",
+      files={"file": ("../evidence.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(upload.status_code, 201, upload.text)
+    attachment_id = upload.json()["id"]
+    with self.session_factory() as db:
+      attachment = db.get(TicketAttachment, attachment_id)
+      self.assertEqual(attachment.original_name, "evidence.pdf")
+      self.assertEqual(attachment.scan_status, "not_configured")
+      self.assertTrue((settings.attachment_storage_dir / attachment.stored_name).is_file())
+    download = self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}")
+    self.assertEqual(download.status_code, 200)
+    self.assertEqual(download.content, b"%PDF-1.4\n%%EOF")
+    self.assertIn("attachment", download.headers["content-disposition"])
+    self.login("usertwo", "SecureUser456!")
+    self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}").status_code, 404)
+
+  def test_attachment_rejects_disallowed_or_mismatched_content(self):
+    csrf = self.login()
+    executable = self.client.post(
+      "/api/tickets/TK-ONE/attachments", files={"file": ("payload.exe", b"MZ", "application/octet-stream")},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(executable.status_code, 415)
+    disguised = self.client.post(
+      "/api/tickets/TK-ONE/attachments", files={"file": ("payload.pdf", b"not a pdf", "application/pdf")},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(disguised.status_code, 422)
+    with self.session_factory() as db:
+      self.assertEqual(db.scalar(select(func.count(TicketAttachment.id))), 0)
 
   def test_legacy_state_api_is_not_available(self):
     self.login()

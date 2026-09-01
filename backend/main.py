@@ -4,7 +4,7 @@ from pathlib import Path
 from secrets import compare_digest
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_, select
@@ -14,10 +14,11 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audit import record_audit
+from .attachments import content_hash, scan_attachment, validate_attachment
 from .auth import authenticate, client_ip, enforce_rate_limit, get_active_user, get_current_session, get_current_user, require_csrf
 from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
-from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
+from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketAttachment, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
 from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
@@ -297,6 +298,12 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
   result["history"] = [{
     "id": item.id, "actorId": item.actor_id, "action": item.action, "at": item.created_at.isoformat(),
   } for item in db.scalars(select(TicketHistory).where(TicketHistory.ticket_id == ticket.id).order_by(TicketHistory.created_at))]
+  result["attachments"] = [{
+    "id": item.id, "name": item.original_name, "contentType": item.content_type,
+    "sizeBytes": item.size_bytes, "uploadedById": item.uploaded_by_id, "createdAt": item.created_at.isoformat(),
+  } for item in db.scalars(select(TicketAttachment).where(
+    TicketAttachment.ticket_id == ticket.id,
+  ).order_by(TicketAttachment.created_at))]
   return result
 
 
@@ -348,6 +355,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
+    "capabilities": {"attachments": settings.attachments_enabled},
   }
 
 
@@ -445,6 +453,74 @@ def add_comment(ticket_id: str, payload: CommentCreate, request: Request, user: 
   record_audit(db, request, user, "ticket.comment_created", "ticket", ticket.id, after={"comment_id": comment.id, "internal": payload.internal})
   db.commit()
   return {"id": comment.id, "ticketId": ticket.id, "authorId": user.id, "body": comment.body, "internal": comment.internal, "createdAt": comment.created_at.isoformat()}
+
+
+@app.post("/api/tickets/{ticket_id}/attachments", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+async def upload_attachment(
+  ticket_id: str,
+  request: Request,
+  file: UploadFile = File(...),
+  user: User = Depends(get_active_user),
+  db: Session = Depends(get_db),
+):
+  if not settings.attachments_enabled:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachments are disabled")
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  content = await file.read(settings.max_attachment_bytes + 1)
+  await file.close()
+  if not content:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Attachment is empty")
+  if len(content) > settings.max_attachment_bytes:
+    raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Attachment exceeds the size limit")
+  original_name, content_type = validate_attachment(file.filename or "", content)
+  scan_status = scan_attachment(content, settings.clamav_host, settings.clamav_port)
+  storage_root = settings.attachment_storage_dir.resolve()
+  storage_root.mkdir(parents=True, exist_ok=True)
+  stored_name = f"{uuid4().hex}{Path(original_name).suffix.lower()}"
+  destination = storage_root / stored_name
+  temporary = storage_root / f"{stored_name}.part"
+  temporary.write_bytes(content)
+  temporary.replace(destination)
+  attachment = TicketAttachment(
+    ticket_id=ticket.id, uploaded_by_id=user.id, original_name=original_name, stored_name=stored_name,
+    content_type=content_type, size_bytes=len(content), sha256=content_hash(content), scan_status=scan_status,
+  )
+  db.add(attachment)
+  try:
+    db.flush()
+    db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Added attachment", details={"attachment_id": attachment.id, "name": original_name}))
+    record_audit(db, request, user, "ticket.attachment_created", "ticket_attachment", attachment.id, after={
+      "ticket_id": ticket.id, "name": original_name, "size_bytes": len(content), "sha256": attachment.sha256, "scan_status": scan_status,
+    })
+    db.commit()
+  except Exception:
+    db.rollback()
+    destination.unlink(missing_ok=True)
+    raise
+  return {"id": attachment.id, "name": original_name, "contentType": content_type, "sizeBytes": len(content)}
+
+
+@app.get("/api/tickets/{ticket_id}/attachments/{attachment_id}")
+def download_attachment(
+  ticket_id: str,
+  attachment_id: str,
+  user: User = Depends(get_active_user),
+  db: Session = Depends(get_db),
+):
+  if not settings.attachments_enabled:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachments are disabled")
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+  attachment = db.get(TicketAttachment, attachment_id)
+  if not attachment or attachment.ticket_id != ticket.id or attachment.scan_status not in {"clean", "not_configured"}:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+  path = settings.attachment_storage_dir.resolve() / attachment.stored_name
+  if path.parent != settings.attachment_storage_dir.resolve() or not path.is_file():
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file not found")
+  return FileResponse(path, media_type=attachment.content_type, filename=attachment.original_name, content_disposition_type="attachment")
 
 
 @app.post("/api/tickets/{ticket_id}/pause", dependencies=[Depends(require_csrf)])

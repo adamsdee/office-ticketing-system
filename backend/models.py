@@ -147,6 +147,21 @@ class TicketHistory(Base):
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class TicketAttachment(Base):
+  __tablename__ = "ticket_attachments"
+
+  id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("ATT"))
+  ticket_id: Mapped[str] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False)
+  uploaded_by_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+  original_name: Mapped[str] = mapped_column(String(240), nullable=False)
+  stored_name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+  content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+  size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+  sha256: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+  scan_status: Mapped[str] = mapped_column(String(40), nullable=False)
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
+
+
 class Asset(Base, TimestampMixin, VersionMixin):
   __tablename__ = "assets"
 

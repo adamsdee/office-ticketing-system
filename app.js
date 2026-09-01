@@ -287,6 +287,7 @@ let lastNotificationCount = 0;
 let notificationsInitialized = false;
 let audioContext = null;
 let csrfToken = "";
+let attachmentsEnabled = false;
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
   return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
@@ -413,6 +414,7 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
     totalPausedMs: Number(ticket.totalPausedMs || 0),
     history,
     comments: ticket.comments || [],
+    attachments: ticket.attachments || [],
   };
 }
 
@@ -632,6 +634,7 @@ function applyBootstrap(payload) {
     activityLogFilters: { ...defaultState.activityLogFilters, ...(state.activityLogFilters || {}) },
   };
   applyingRemoteState = true;
+  attachmentsEnabled = payload.capabilities?.attachments === true;
   state = {
     ...normalizeState({
       ...state,
@@ -941,7 +944,8 @@ function readCookie(name) {
 }
 
 async function apiRequest(path, options = {}) {
-  const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
+  const isForm = options.body instanceof FormData;
+  const headers = { ...(options.body && !isForm ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
   if (!['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())) headers["X-CSRF-Token"] = csrfToken || readCookie("buybetter_csrf");
   const response = await fetch(`${API_BASE}${path}`, { credentials: "same-origin", ...options, headers });
   if (!response.ok) {
@@ -1146,22 +1150,26 @@ function renderTicketDetail() {
   const commentButton = canCommentOnTicket(ticket)
     ? `<button class="secondary-action" type="button" data-comment data-tooltip="Add a comment to this ticket.">Add Comment</button>`
     : "";
+  const attachmentUpload = attachmentsEnabled && canCommentOnTicket(ticket)
+    ? `<input class="is-hidden" type="file" data-attachment-file accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.xlsx" />
+       <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
+    : "";
   byId("ticketDetail").innerHTML = `<div class="detail-stack">
     <div>
       <span class="status-pill">${ticket.id}</span>
-      <h2>${ticket.title}</h2>
-      <p>${ticket.description}</p>
+      <h2>${escapeHtml(ticket.title)}</h2>
+      <p>${escapeHtml(ticket.description)}</p>
       <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
     </div>
     <div class="detail-section">
       <p><strong>Requester:</strong> ${personName(ticket.requesterId)}</p>
-      <p><strong>Team:</strong> ${ticket.team} | <strong>Assigned:</strong> ${personName(ticket.assignedToId, "Unassigned")}</p>
+      <p><strong>Team:</strong> ${escapeHtml(ticket.team)} | <strong>Assigned:</strong> ${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</p>
       <p><strong>Created:</strong> ${ticket.createdAt} | <strong>24-hour deadline:</strong> ${ticket.dueAt}</p>
       <p><strong>SLA:</strong> ${slaStatusText(ticket)}${ticket.slaPauseReason ? ` | <strong>Pause reason:</strong> ${ticket.slaPauseReason}` : ""}</p>
       ${ticket.resolvedAt ? `<p><strong>Resolved:</strong> ${ticket.resolvedAt} | <strong>Reopen until:</strong> ${ticket.reopenUntil || "-"}</p>` : ""}
       ${ticket.closedAt ? `<p><strong>Closed:</strong> ${ticket.closedAt}</p>` : ""}
-      <p><strong>Category:</strong> ${ticket.category} | <strong>Channel:</strong> ${ticket.channel}</p>
-      <p><strong>Impact:</strong> ${ticket.impact} | <strong>Urgency:</strong> ${ticket.urgency}</p>
+      <p><strong>Category:</strong> ${escapeHtml(ticket.category)} | <strong>Channel:</strong> ${escapeHtml(ticket.channel)}</p>
+      <p><strong>Impact:</strong> ${escapeHtml(ticket.impact)} | <strong>Urgency:</strong> ${escapeHtml(ticket.urgency)}</p>
     </div>
     ${supportControls}
     ${requesterControls}
@@ -1170,11 +1178,15 @@ function renderTicketDetail() {
       <h2>Comments</h2>
       ${
         ticket.comments
-          .map((comment) => `<p><strong>${personName(comment.authorId)}</strong>: ${comment.body}<br><span class="meta">${comment.at}${comment.internal ? " | internal" : ""}</span></p>`)
+          .map((comment) => `<p><strong>${escapeHtml(personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(comment.at)}${comment.internal ? " | internal" : ""}</span></p>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
       ${commentButton || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
+    ${attachmentsEnabled ? `<div class="detail-section">
+      <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
+      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(item.createdAt)}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
+    </div>` : ""}
     <div class="detail-section">
       <div class="panel-heading">
         <h2>History</h2>
@@ -1192,6 +1204,8 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
   byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id));
+  byId("ticketDetail").querySelector("[data-attachment-upload]")?.addEventListener("click", () => byId("ticketDetail").querySelector("[data-attachment-file]").click());
+  byId("ticketDetail").querySelector("[data-attachment-file]")?.addEventListener("change", (event) => uploadAttachment(ticket.id, event.target.files[0]));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
 }
 
@@ -1308,6 +1322,24 @@ async function addComment(ticketId) {
   } catch (error) {
     notify(error.message);
   }
+}
+
+async function uploadAttachment(ticketId, file) {
+  if (!file) return;
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/attachments`, { method: "POST", body });
+    await hydrateFromBackend();
+    notify("Attachment uploaded.");
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+function formatFileSize(size) {
+  const bytes = Number(size || 0);
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function editableStatusesForTicket(ticket) {

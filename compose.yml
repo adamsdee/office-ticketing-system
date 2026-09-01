@@ -26,9 +26,14 @@ services:
       BUYBETTER_ALLOWED_HOSTS: ${BUYBETTER_ALLOWED_HOSTS:?set BUYBETTER_ALLOWED_HOSTS}
       BUYBETTER_SECURE_COOKIES: "true"
       BUYBETTER_METRICS_TOKEN: ${BUYBETTER_METRICS_TOKEN:?set BUYBETTER_METRICS_TOKEN}
+      BUYBETTER_ATTACHMENTS_ENABLED: ${BUYBETTER_ATTACHMENTS_ENABLED:-false}
+      BUYBETTER_CLAMAV_HOST: ${BUYBETTER_CLAMAV_HOST:-}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - attachment_data:/app/data/attachments
     command: ["sh", "-c", "alembic upgrade head && python -m backend"]
 
 volumes:
   postgres_data:
+  attachment_data:

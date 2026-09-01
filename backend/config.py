@@ -31,7 +31,12 @@ class Settings(BaseSettings):
   metrics_token: str | None = None
   allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
   trusted_proxy_ips: list[str] = Field(default_factory=list)
-  max_request_bytes: int = 5 * 1024 * 1024
+  max_request_bytes: int = 12 * 1024 * 1024
+  attachments_enabled: bool = True
+  attachment_storage_dir: Path = ROOT / "data" / "attachments"
+  max_attachment_bytes: int = 10 * 1024 * 1024
+  clamav_host: str | None = None
+  clamav_port: int = 3310
 
   @property
   def is_production(self) -> bool:
@@ -50,6 +55,8 @@ class Settings(BaseSettings):
       problems.append("BUYBETTER_METRICS_TOKEN must contain at least 32 characters")
     if not self.allowed_hosts or any(host in {"localhost", "127.0.0.1", "testserver", "*"} for host in self.allowed_hosts):
       problems.append("BUYBETTER_ALLOWED_HOSTS must contain only explicit production hostnames")
+    if self.attachments_enabled and not self.clamav_host:
+      problems.append("BUYBETTER_CLAMAV_HOST is required when production attachments are enabled")
     if problems:
       raise ValueError("Invalid production configuration: " + "; ".join(problems))
     return self

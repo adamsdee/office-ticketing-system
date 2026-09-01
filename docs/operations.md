@@ -45,6 +45,12 @@ Run `python -m scripts.process_sla` and `python -m scripts.send_email_outbox` fr
 
 When operating behind a reverse proxy, set `BUYBETTER_TRUSTED_PROXY_IPS` to a JSON list containing only that proxy's IP addresses or CIDRs. The application ignores `X-Forwarded-For` from every other source. Never trust an internet-wide CIDR.
 
+## Ticket attachments
+
+Attachments are stored outside the public web root under random server-generated names and can be downloaded only through an authorized ticket request. Allowed formats are PDF, PNG, JPEG, UTF-8 text, DOCX, and XLSX; extensions and content signatures must agree. The default limit is 10 MiB.
+
+Production attachment uploads fail configuration validation unless `BUYBETTER_CLAMAV_HOST` points to a reachable ClamAV daemon. Scanner failure rejects the upload rather than accepting an unscanned file. Set `BUYBETTER_ATTACHMENTS_ENABLED=false` if scanning and durable private attachment storage are not available. Back up the attachment volume together with PostgreSQL and restore both to the same recovery point.
+
 ## Backup and recovery
 
 Use encrypted automatic PostgreSQL backups with point-in-time recovery. Keep copies in a separate account or region, define retention with the business, and test a restore at least quarterly. A recovery test is complete only after the restored app passes login and ticket-history checks.
