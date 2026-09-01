@@ -17,7 +17,9 @@ Required production settings include `BUYBETTER_ENVIRONMENT=production`, a Postg
 7. Start the image with `python -m backend`.
 8. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
 9. Perform login, ticket creation, assignment, and resolution smoke tests.
-10. Watch error rate, latency, late tickets, and pending email count.
+10. Complete and sign the user acceptance plan in `docs/uat-plan.md` for an
+    initial launch or a release with material workflow changes.
+11. Watch error rate, latency, late tickets, and pending email count.
 
 The initial administrator command works only while the users table is empty and records an audit event. Supply its password through a temporary secret-store environment variable, then remove that variable:
 
