@@ -31,6 +31,11 @@ class ProductionApiTests(unittest.TestCase):
     with self.session_factory.begin() as db:
       db.add_all([
         User(
+          id="U-SUPER", username="superadmin", password_hash=password_hasher.hash("SecureSuper123!"),
+          first_name="Super", last_name="Admin", email="super@example.test", role="super_admin",
+          department="Executive Support", team="IT Support",
+        ),
+        User(
           id="U-ADMIN", username="admin", password_hash=password_hasher.hash("SecureAdmin123!"),
           first_name="Admin", last_name="User", email="admin@example.test", role="admin",
           department="IT", team="IT Support",
@@ -138,6 +143,54 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(self.client.post("/api/tickets", json=payload).status_code, 403)
     response = self.client.post("/api/tickets", json=payload, headers={"X-CSRF-Token": csrf})
     self.assertEqual(response.status_code, 201, response.text)
+
+  def test_ticket_creation_rejects_unconfigured_classification(self):
+    csrf = self.login()
+    payload = {
+      "title": "Invalid category request", "description": "This category must not be accepted",
+      "category": "Invented Category", "priority": "Medium", "impact": "Medium", "urgency": "Medium",
+      "channel": "Portal", "team": "Finance",
+    }
+    response = self.client.post("/api/tickets", json=payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 422)
+
+  def test_ticket_cannot_be_assigned_to_regular_user(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.patch(
+      "/api/tickets/TK-ONE", json={"version": 1, "assigned_to_id": "U-TWO"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 422)
+
+  def test_last_active_super_admin_cannot_remove_own_access(self):
+    csrf = self.login("superadmin", "SecureSuper123!")
+    response = self.client.patch(
+      "/api/users/U-SUPER", json={"version": 1, "active": False}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 422)
+    with self.session_factory() as db:
+      self.assertTrue(db.get(User, "U-SUPER").active)
+
+  def test_team_lead_relationship_requires_active_team_lead(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.post(
+      "/api/users",
+      json={
+        "username": "report", "first_name": "Direct", "last_name": "Report", "email": "report@example.test",
+        "role": "user", "department": "Finance", "team": "Finance", "lead_id": "U-ONE",
+        "temporary_password": "Temporary123!",
+      },
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 422)
+
+  def test_lookup_values_are_case_insensitively_unique_and_statuses_are_controlled(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    first = self.client.post("/api/lookups", json={"kind": "category", "value": "General"}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(first.status_code, 201, first.text)
+    duplicate = self.client.post("/api/lookups", json={"kind": "category", "value": "general"}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(duplicate.status_code, 409)
+    custom_status = self.client.post("/api/lookups", json={"kind": "status", "value": "Escalated"}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(custom_status.status_code, 422)
 
   def test_user_cannot_update_ticket(self):
     csrf = self.login()

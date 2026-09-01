@@ -33,6 +33,54 @@ ALLOWED_TRANSITIONS = {
   "Closed": set(),
 }
 
+DEFAULT_LOOKUPS = {
+  "category": {"Hardware", "Software", "Network", "Access", "Facilities", "General"},
+  "priority": {"Critical", "High", "Medium", "Low"},
+  "impact": {"High", "Medium", "Low"},
+  "urgency": {"High", "Medium", "Low"},
+  "channel": {"Portal", "Email", "Phone", "Walk-in", "Teams"},
+  "status": set(ALLOWED_TRANSITIONS),
+  "team": {"IT Support", "Infrastructure", "Applications", "Facilities", "HR Services", "Finance", "Operations"},
+  "department": {"Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"},
+}
+
+
+def validate_lookup_value(db: Session, kind: str, value: str) -> str:
+  normalized = value.strip()
+  configured = set(db.scalars(select(LookupValue.value).where(LookupValue.kind == kind, LookupValue.active.is_(True))))
+  allowed = configured or DEFAULT_LOOKUPS.get(kind, set())
+  match = next((item for item in allowed if item.casefold() == normalized.casefold()), None)
+  if not match:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Invalid {kind} value")
+  return match
+
+
+def validate_team_lead(db: Session, lead_id: str | None, team: str, user_id: str | None = None) -> None:
+  if not lead_id:
+    return
+  lead = db.get(User, lead_id)
+  if not lead or lead.role != "team_lead" or not lead.active or lead.archived:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead must be an active Team Lead account")
+  if lead.id == user_id:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A user cannot report to themselves")
+  if lead.team.casefold() != team.strip().casefold():
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead must belong to the same team")
+
+
+def protect_last_super_admin(db: Session, target: User, payload: UserUpdate) -> None:
+  resulting_role = payload.role if "role" in payload.model_fields_set else target.role
+  resulting_active = payload.active if "active" in payload.model_fields_set else target.active
+  resulting_archived = payload.archived if "archived" in payload.model_fields_set else target.archived
+  removes_access = target.role == "super_admin" and target.active and not target.archived and (
+    resulting_role != "super_admin" or not resulting_active or resulting_archived
+  )
+  if removes_access:
+    active_ids = set(db.scalars(select(User.id).where(
+      User.role == "super_admin", User.active.is_(True), User.archived.is_(False),
+    ).with_for_update()))
+    if not (active_ids - {target.id}):
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="At least one active Super Admin is required")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -318,6 +366,9 @@ def list_tickets(user: User = Depends(get_active_user), db: Session = Depends(ge
 @app.post("/api/tickets", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
 def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
   now = utcnow()
+  normalized = payload.model_dump()
+  for kind in ("category", "priority", "impact", "urgency", "channel", "team"):
+    normalized[kind] = validate_lookup_value(db, kind, normalized[kind])
   admins = list(db.scalars(select(User).where(User.role == "admin", User.active.is_(True), User.archived.is_(False))))
   assignee = None
   if admins:
@@ -329,11 +380,11 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
   ticket = Ticket(
     id=new_id("TK"), requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
     status="Open", due_at=now + timedelta(hours=24),
-    **payload.model_dump(),
+    **normalized,
   )
   db.add(ticket)
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Created ticket", details={}))
-  record_audit(db, request, user, "ticket.created", "ticket", ticket.id, after=payload.model_dump())
+  record_audit(db, request, user, "ticket.created", "ticket", ticket.id, after=normalized)
   if assignee:
     ensure_notification(db, assignee.id, "ticket_assigned", f"Ticket {ticket.id} assigned to you", ticket.title, ticket.id)
     queue_email(db, assignee.email, f"Ticket assigned: {ticket.id}", f"{ticket.title}\n\nPriority: {ticket.priority}", "ticket_assigned", ticket.id)
@@ -365,8 +416,9 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
       ticket.closed_at = utcnow()
     db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action=f"Status changed from {old_status} to {payload.status}", details={}))
   if "assigned_to_id" in payload.model_fields_set:
-    if payload.assigned_to_id and not db.get(User, payload.assigned_to_id):
-      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Assignee not found")
+    assignee = db.get(User, payload.assigned_to_id) if payload.assigned_to_id else None
+    if payload.assigned_to_id and (not assignee or assignee.role not in {"super_admin", "admin", "team_lead"} or not assignee.active or assignee.archived):
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Assignee must be an active support account")
     ticket.assigned_to_id = payload.assigned_to_id
   if payload.closure_reason is not None:
     ticket.closure_reason = payload.closure_reason.strip()
@@ -481,13 +533,14 @@ def create_user(payload: UserCreate, request: Request, actor: User = Depends(get
   require_roles(actor, "super_admin", "admin")
   if payload.role == "super_admin" and actor.role != "super_admin":
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can create that role")
-  if payload.lead_id and not db.get(User, payload.lead_id):
-    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead not found")
+  team = validate_lookup_value(db, "team", payload.team)
+  department = validate_lookup_value(db, "department", payload.department)
+  validate_team_lead(db, payload.lead_id, team)
   try:
     user = User(
       username=payload.username.strip().lower(), password_hash=hash_password(payload.temporary_password),
       first_name=payload.first_name.strip(), last_name=payload.last_name.strip(), email=payload.email.strip().lower(),
-      role=payload.role, department=payload.department.strip(), team=payload.team.strip(), lead_id=payload.lead_id,
+      role=payload.role, department=department, team=team, lead_id=payload.lead_id,
       must_change_password=True,
     )
   except ValueError as exc:
@@ -512,8 +565,15 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, actor: User
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User was updated by another administrator")
   if payload.role == "super_admin" and actor.role != "super_admin":
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can grant that role")
-  if payload.lead_id and not db.get(User, payload.lead_id):
-    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Team lead not found")
+  protect_last_super_admin(db, target, payload)
+  resulting_team = payload.team if "team" in payload.model_fields_set else target.team
+  if "team" in payload.model_fields_set:
+    resulting_team = validate_lookup_value(db, "team", resulting_team)
+    payload.team = resulting_team
+  if "department" in payload.model_fields_set:
+    payload.department = validate_lookup_value(db, "department", payload.department)
+  resulting_lead = payload.lead_id if "lead_id" in payload.model_fields_set else target.lead_id
+  validate_team_lead(db, resulting_lead, resulting_team, target.id)
   before = user_snapshot(target)
   for field in payload.model_fields_set - {"version"}:
     value = getattr(payload, field)
@@ -546,6 +606,7 @@ def bulk_users(payload: BulkUserRequest, request: Request, actor: User = Depends
   by_username = {item.username.lower(): item for item in existing_users}
   email_owner = {item.email.lower(): item for item in existing_users}
   plan = []
+  super_admin_removals = 0
   for index, row in enumerate(payload.rows, start=1):
     username = row.username.strip().lower()
     email = row.email.strip().lower()
@@ -558,13 +619,24 @@ def bulk_users(payload: BulkUserRequest, request: Request, actor: User = Depends
       raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Row {index}: account cannot be managed")
     if not existing and not row.temporary_password:
       raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Row {index}: new account requires a temporary password")
-    if row.lead_id and not db.get(User, row.lead_id):
-      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Row {index}: team lead not found")
+    try:
+      team = validate_lookup_value(db, "team", row.team)
+      department = validate_lookup_value(db, "department", row.department)
+      validate_team_lead(db, row.lead_id, team, existing.id if existing else None)
+    except HTTPException as exc:
+      raise HTTPException(status_code=exc.status_code, detail=f"Row {index}: {exc.detail}") from exc
     if payload.commit and row.expected_version != (existing.version if existing else 0):
       raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Row {index}: account changed after preview")
     normalized = row.model_dump()
-    normalized.update({"username": username, "email": email, "expected_version": existing.version if existing else 0})
+    normalized.update({"username": username, "email": email, "team": team, "department": department, "expected_version": existing.version if existing else 0})
+    if existing and existing.role == "super_admin" and existing.active and not existing.archived and row.role != "super_admin":
+      super_admin_removals += 1
     plan.append({"row": index, "action": "update" if existing else "create", "data": normalized})
+  active_super_admin_ids = set(db.scalars(select(User.id).where(
+    User.role == "super_admin", User.active.is_(True), User.archived.is_(False),
+  ).with_for_update()))
+  if len(active_super_admin_ids) - super_admin_removals < 1:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="At least one active Super Admin is required")
   if not payload.commit:
     return {"valid": True, "created": sum(item["action"] == "create" for item in plan), "updated": sum(item["action"] == "update" for item in plan), "rows": [item["data"] for item in plan]}
   try:
@@ -778,8 +850,14 @@ def list_lookups(_user: User = Depends(get_active_user), db: Session = Depends(g
 @app.post("/api/lookups", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
 def create_lookup(payload: LookupCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
   require_roles(actor, "super_admin", "admin")
+  value = payload.value.strip()
+  if payload.kind == "status" and value not in ALLOWED_TRANSITIONS:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket statuses are controlled by the workflow")
+  duplicate = db.scalar(select(LookupValue.id).where(LookupValue.kind == payload.kind, func.lower(LookupValue.value) == value.lower()))
+  if duplicate:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists")
   position = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.kind == payload.kind)) or 0
-  item = LookupValue(kind=payload.kind, value=payload.value.strip(), sort_order=position)
+  item = LookupValue(kind=payload.kind, value=value, sort_order=position)
   db.add(item)
   try:
     db.flush()
