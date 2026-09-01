@@ -703,10 +703,7 @@ function bindEvents() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePeopleDetailLayer();
   });
-  byId("addArticle").addEventListener("click", () => {
-    if (!canManage()) return notify("Only Super Admin and Admin can add FAQ articles.");
-    return notify("Knowledge article editor is ready for backend connection.");
-  });
+  byId("addArticle").addEventListener("click", createKnowledgeArticle);
   byId("knowledgeSearch").addEventListener("input", () => {
     state.knowledgeSearch = byId("knowledgeSearch").value.trim();
     renderKnowledge();
@@ -1528,26 +1525,24 @@ function positionAssetActionMenu(menu) {
   menu.classList.toggle("opens-upward", list.offsetHeight > availableBelow);
 }
 
-function archiveAsset(assetId) {
+async function archiveAsset(assetId) {
   if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
-  asset.archived = true;
-  asset.history.push(assetHistoryItem(nowText(), currentUser().firstName || "Register", "Asset archived"));
-  logActivity(currentUser().id, "asset_archived", `Archived asset ${asset.serialNumber}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function deleteAsset(assetId) {
-  if (!canManage()) return notify("Only Super Admin and Admin can delete assets.");
+  if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
-  if (!confirm(`Delete asset ${asset.serialNumber} permanently?`)) return;
-  state.assets = state.assets.filter((item) => item.id !== assetId);
-  logActivity(currentUser().id, "asset_deleted", `Deleted asset ${asset.serialNumber}`);
-  saveState();
-  renderCurrentView();
+  if (!confirm(`Archive asset ${asset.serialNumber}? Its audit and custody history will be retained.`)) return;
+  return archiveAsset(assetId);
 }
 
 function downloadAssetHistory(assetId) {
@@ -1595,7 +1590,7 @@ function openAssetDialog() {
   showDialog("assetDialog", context);
 }
 
-function saveAsset() {
+async function saveAsset() {
   if (!canManage()) return notify("Only Super Admin and Admin can edit the asset register.");
   const device = byId("assetDevice").value.trim();
   const brandModel = byId("assetBrandModel").value.trim();
@@ -1607,41 +1602,27 @@ function saveAsset() {
   const currentUserValue = byId("assetCurrentUser").value.trim();
   const assignedDateValue = byId("assetAssignedDate").value;
   const returnedDateValue = byId("assetReturnedDate").value;
-  const history = parseAssetHistoryText(byId("assetHistory").value);
-  if (existing && (existing.currentUser !== currentUserValue || existing.assignedDate !== assignedDateValue)) {
-    history.push(assetHistoryItem(nowText(), currentUserValue || "Unassigned", currentUserValue ? `Assigned to ${currentUserValue}` : "Marked unassigned"));
-  }
-  if (existing && existing.returnedDate !== returnedDateValue && returnedDateValue) {
-    history.push(assetHistoryItem(nowText(), currentUserValue || "Store", `Returned on ${returnedDateValue}`));
-  }
-  const data = makeAsset({
-    id: existing?.id || `AS-${nextNumericId(state.assets.map((asset) => asset.id))}`,
-    device,
-    brandModel,
-    serialNumber,
-    os: byId("assetOs").value.trim(),
-    status: byId("assetStatus").value,
-    condition: byId("assetCondition").value,
-    remark: byId("assetRemark").value.trim(),
-    currentUser: currentUserValue,
-    assignedDate: assignedDateValue,
-    returnedDate: returnedDateValue,
-    history,
-  });
-  if (existing) {
-    const index = state.assets.findIndex((asset) => asset.id === existing.id);
-    state.assets[index] = data;
-    logActivity(currentUser().id, "asset_updated", `Updated asset ${data.serialNumber}`);
-  } else {
-    data.history.push(assetHistoryItem(nowText(), data.currentUser || "Register", "Asset added to register"));
-    state.assets.push(data);
-    logActivity(currentUser().id, "asset_created", `Added asset ${data.serialNumber}`);
+  const assignedPerson = state.people.find((person) => fullName(person).toLowerCase() === currentUserValue.toLowerCase());
+  const payload = {
+    asset_tag: existing?.assetTag || null,
+    device, brand_model: brandModel, serial_number: serialNumber,
+    operating_system: byId("assetOs").value.trim(), status: byId("assetStatus").value,
+    condition: byId("assetCondition").value, remark: byId("assetRemark").value.trim(),
+    assigned_user_id: assignedPerson?.id || null, assigned_date: assignedDateValue || null,
+    returned_date: returnedDateValue || null,
+  };
+  try {
+    await apiRequest(existing ? `/api/assets/${encodeURIComponent(existing.id)}` : "/api/assets", {
+      method: existing ? "PUT" : "POST",
+      body: JSON.stringify(existing ? { ...payload, version: existing.version } : payload),
+    });
+  } catch (error) {
+    return notify(error.message);
   }
   state.editingAssetId = null;
-  saveState();
   clearDialogDraft(byId("assetDialog"));
   byId("assetDialog").close();
-  renderCurrentView();
+  await hydrateFromBackend();
 }
 
 function downloadAssetRegister() {
@@ -1658,6 +1639,8 @@ function downloadAssetRegister() {
 
 async function importAssetRegister(event) {
   if (!canManage()) return notify("Only Super Admin and Admin can bulk upload assets.");
+  event.target.value = "";
+  return notify("Bulk asset import is temporarily disabled until transactional server validation is enabled.");
   const file = event.target.files?.[0];
   if (!file) return;
   let imported = [];
@@ -1878,7 +1861,7 @@ function renderPeople() {
           }
           ${
             canArchiveOrDeleteUser(person)
-              ? `<button class="danger-action" type="button" data-delete-user="${person.id}" data-tooltip="Permanently delete this user profile.">Delete</button>`
+              ? `<button class="danger-action" type="button" data-delete-user="${person.id}" data-tooltip="Archive this user while retaining audit history.">Archive</button>`
               : ""
           }
         </div>
@@ -2020,18 +2003,18 @@ function userDetailText(person, type = "all") {
   return [...detailLines, ...historyLines, ...activityLines].join("\n");
 }
 
-function sendPasswordResetLink(personId) {
+async function sendPasswordResetLink(personId) {
   const person = state.people.find((item) => item.id === personId);
   if (!person || !canEditUser(person)) return notify("You cannot send a password reset to this user.");
   if (!person.email) return notify("This user does not have an email address.");
-  const token = Math.random().toString(36).slice(2, 10).toUpperCase();
-  person.resetToken = token;
-  person.resetRequestedAt = nowText();
-  const resetLink = `${location.origin}${location.pathname}?reset=${token}`;
-  logActivity(currentUser().id, "password_reset_sent", `Sent password reset link to ${fullName(person)} at ${person.email}`);
-  saveState();
-  renderPeopleDetailLayer();
-  notify(`Password reset link sent to ${person.email}: ${resetLink}`);
+  try {
+    const response = await apiRequest("/api/auth/request-password-reset", {
+      method: "POST", body: JSON.stringify({ identity: person.email }),
+    });
+    notify(response.message);
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function openCreateUserDialog() {
@@ -2061,14 +2044,14 @@ function openUserDialog() {
   byId("userEmail").value = person?.email || "";
   byId("userDepartment").value = person?.department || "";
   byId("userUsername").value = person?.username || "";
-  byId("userPassword").value = person?.password || "";
+  byId("userPassword").value = "";
   byId("userRole").value = person ? roles[person.role].label : roles.user.label;
   byId("userTeam").value = person?.team || state.lookups.team[0];
   byId("userLead").value = person?.leadId ? fullName(personById(person.leadId)) : "No Team Lead";
   showDialog("userDialog", context);
 }
 
-function saveUserProfile() {
+async function saveUserProfile() {
   const roleKey = roleKeyFromLabel(byId("userRole").value);
   if (currentRole() === "admin" && roleKey === "super_admin") return notify("Admin cannot create or edit Super Admin profiles.");
   const existingPerson = state.people.find((person) => person.id === state.editingUserId);
@@ -2078,37 +2061,38 @@ function saveUserProfile() {
   if (duplicate) return notify("That username is already in use.");
   const lead = state.people.find((person) => fullName(person) === byId("userLead").value);
   const data = {
-    firstName: byId("userFirstName").value.trim(),
-    lastName: byId("userLastName").value.trim(),
+    first_name: byId("userFirstName").value.trim(),
+    last_name: byId("userLastName").value.trim(),
     email: byId("userEmail").value.trim(),
     department: byId("userDepartment").value.trim(),
     role: roleKey,
     username,
-    password: byId("userPassword").value || "password123",
     team: byId("userTeam").value,
-    leadId: lead?.id || "",
+    lead_id: lead?.id || null,
     active: existingPerson ? existingPerson.active !== false : true,
     archived: existingPerson ? existingPerson.archived === true : false,
   };
-  if (state.editingUserId) {
-    const index = state.people.findIndex((person) => person.id === state.editingUserId);
-    state.people[index] = { ...state.people[index], ...data };
-    logActivity(currentUser().id, "user_updated", `Updated profile for ${data.firstName} ${data.lastName}`);
-  } else {
-    const id = `U-${String(nextNumericId(state.people.map((person) => person.id))).padStart(3, "0")}`;
-    state.people.push({ id, ...data });
-    logActivity(currentUser().id, "user_created", `Created profile for ${data.firstName} ${data.lastName}`);
+  if (!existingPerson && !byId("userPassword").value) return notify("A temporary password of at least 12 characters is required.");
+  try {
+    await apiRequest(existingPerson ? `/api/users/${encodeURIComponent(existingPerson.id)}` : "/api/users", {
+      method: existingPerson ? "PATCH" : "POST",
+      body: JSON.stringify(existingPerson
+        ? { ...data, username: undefined, version: existingPerson.version }
+        : { ...data, temporary_password: byId("userPassword").value }),
+    });
+  } catch (error) {
+    return notify(error.message);
   }
   state.editingUserId = null;
-  saveState();
-  renderDemoUsers();
   clearDialogDraft(byId("userDialog"));
   byId("userDialog").close();
-  renderCurrentView();
+  await hydrateFromBackend();
 }
 
 async function importPeopleRegister(event) {
   if (!canManage()) return notify("Only Super Admin and Admin can bulk upload users.");
+  event.target.value = "";
+  return notify("Bulk people import is temporarily disabled until transactional server validation is enabled.");
   const file = event.target.files?.[0];
   if (!file) return;
   let imported = [];
@@ -2207,41 +2191,33 @@ function peopleRecordValue(record, keys) {
   return "";
 }
 
-function archiveUser(userId) {
+async function archiveUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot archive this user.");
-  person.active = false;
-  person.archived = true;
-  logActivity(currentUser().id, "user_archived", `Archived profile for ${fullName(person)}`);
-  saveState();
-  renderDemoUsers();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH", body: JSON.stringify({ version: person.version, active: false, archived: true }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
-function restoreUser(userId) {
+async function restoreUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot restore this user.");
-  person.active = true;
-  person.archived = false;
-  logActivity(currentUser().id, "user_restored", `Restored profile for ${fullName(person)}`);
-  saveState();
-  renderDemoUsers();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH", body: JSON.stringify({ version: person.version, active: true, archived: false }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function deleteUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot delete this user.");
-  if (!confirm(`Delete ${fullName(person)} permanently? Ticket history will keep their past references as Unknown if needed.`)) return;
-  state.people = state.people.filter((item) => item.id !== userId);
-  state.people.forEach((item) => {
-    if (item.leadId === userId) item.leadId = "";
-  });
-  if (state.editingUserId === userId) state.editingUserId = null;
-  logActivity(currentUser().id, "user_deleted", `Deleted profile for ${fullName(person)}`);
-  saveState();
-  renderDemoUsers();
-  renderCurrentView();
+  if (!confirm(`Archive ${fullName(person)} and disable sign-in? Historical references will be retained.`)) return;
+  return archiveUser(userId);
 }
 
 function renderKnowledge() {
@@ -2325,6 +2301,25 @@ function knowledgeArticleDetail(article) {
   <div class="knowledge-content">${paragraphsFromText(article.content)}</div>`;
 }
 
+async function createKnowledgeArticle() {
+  if (!canManage()) return notify("Only Super Admin and Admin can add knowledge articles.");
+  const title = prompt("Article title");
+  if (!title) return;
+  const category = prompt("Category", "General") || "General";
+  const content = prompt("Article content");
+  if (!content) return notify("Article content is required.");
+  try {
+    await apiRequest("/api/knowledge", {
+      method: "POST",
+      body: JSON.stringify({ title, category, visibility: "All employees", content, published: true }),
+    });
+    state.activeArticleTitle = title;
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
 function paragraphsFromText(text) {
   return String(text || "")
     .split(/\n{2,}/)
@@ -2371,13 +2366,14 @@ function renderEmailSettings() {
   byId("emailSetupStatus").textContent = settings.emailEnabled ? "Email notifications are enabled." : "Email notifications are disabled.";
 }
 
-function saveEmailSettings() {
+async function saveEmailSettings() {
   if (!canManage()) return notify("Only Super Admin and Admin can update email notification setup.");
-  state.notificationSettings = readEmailSettingsFromForm();
-  logActivity(currentUser().id, "notification_setup_updated", "Updated email notification setup");
-  saveState();
-  renderEmailSettings();
-  notify("Email notification setup saved.");
+  try {
+    const value = readEmailSettingsFromForm();
+    await apiRequest("/api/settings/notificationSettings", { method: "PUT", body: JSON.stringify({ value }) });
+    await hydrateFromBackend();
+    notify("Email notification setup saved.");
+  } catch (error) { notify(error.message); }
 }
 
 function testEmailSetup() {
@@ -2423,31 +2419,31 @@ function renderTimeSettings() {
   byId("timeSettingsStatus").textContent = `${settings.manualEnabled ? "Custom dashboard time is active." : "Using device time."} Current zone: ${settings.timeZone || "Africa/Lagos"}.`;
 }
 
-function saveTimeSettings() {
+async function saveTimeSettings() {
   if (!canManage()) return notify("Only Super Admin and Admin can update time and date settings.");
   const manualEnabled = byId("manualTimeEnabled").checked;
   const manualDateTime = byId("manualDateTime").value;
   if (manualEnabled && !manualDateTime) return notify("Select a date and time or turn off custom time.");
-  state.timeSettings = {
+  const value = {
     timeZone: byId("timeZoneSelect").value || "Africa/Lagos",
     manualEnabled,
     manualDateTime,
     manualSetAt: manualEnabled ? new Date().toISOString() : "",
   };
-  logActivity(currentUser().id, "time_settings_updated", `Updated time settings to ${state.timeSettings.timeZone}`);
-  saveState();
-  renderClock();
-  renderTimeSettings();
-  notify("Time and date settings saved.");
+  try {
+    await apiRequest("/api/settings/timeSettings", { method: "PUT", body: JSON.stringify({ value }) });
+    await hydrateFromBackend();
+    notify("Time and date settings saved.");
+  } catch (error) { notify(error.message); }
 }
 
-function resetTimeSettings() {
+async function resetTimeSettings() {
   if (!canManage()) return notify("Only Super Admin and Admin can update time and date settings.");
-  state.timeSettings = { ...defaultState.timeSettings, timeZone: byId("timeZoneSelect").value || "Africa/Lagos" };
-  logActivity(currentUser().id, "time_settings_reset", "Reset dashboard time to device time");
-  saveState();
-  renderClock();
-  renderTimeSettings();
+  const value = { ...defaultState.timeSettings, timeZone: byId("timeZoneSelect").value || "Africa/Lagos" };
+  try {
+    await apiRequest("/api/settings/timeSettings", { method: "PUT", body: JSON.stringify({ value }) });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function playNotificationSound() {
@@ -2679,16 +2675,16 @@ function openLookupDialog() {
   showDialog("lookupDialog", "lookup");
 }
 
-function saveLookup() {
+async function saveLookup() {
   const kind = byId("lookupKind").value;
   const value = byId("lookupValue").value.trim();
   if (!value) return notify("Enter a value first.");
-  if (!state.lookups[kind].includes(value)) state.lookups[kind].push(value);
-  logActivity(currentUser().id, "setting_updated", `Added ${value} to ${kind}`);
-  saveState();
-  clearDialogDraft(byId("lookupDialog"));
-  byId("lookupDialog").close();
-  renderSettings();
+  try {
+    await apiRequest("/api/lookups", { method: "POST", body: JSON.stringify({ kind, value }) });
+    clearDialogDraft(byId("lookupDialog"));
+    byId("lookupDialog").close();
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function openHistoryDialog(ticketId) {
