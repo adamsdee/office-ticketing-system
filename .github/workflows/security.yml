@@ -1,0 +1,66 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  container-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build production image
+        run: docker build --tag buybetter-service-desk:security .
+      - name: Generate vulnerability report
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: buybetter-service-desk:security
+          format: json
+          output: trivy-report.json
+          vuln-type: os,library
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+      - name: Enforce vulnerability threshold
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: buybetter-service-desk:security
+          format: table
+          vuln-type: os,library
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vulnerability-report-${{ github.sha }}
+          path: trivy-report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@v0.24.0
+        with:
+          image: buybetter-service-desk:security
+          format: spdx-json
+          artifact-name: buybetter-service-desk-${{ github.sha }}.spdx.json

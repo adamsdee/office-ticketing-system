@@ -22,3 +22,16 @@ but must not be exposed to an untrusted network.
 - Imported prototype accounts are marked for a mandatory password change.
 - Audit events are append-only application records. Corrections must be new
   events rather than edits to existing events.
+
+## Automated release gates
+
+Every push and pull request scans the complete Git history for committed
+secrets. The production container is scanned for fixable high and critical
+operating-system and library vulnerabilities. A matching SPDX JSON software
+bill of materials and the machine-readable vulnerability report are retained
+with the workflow run. A failed security job blocks release approval.
+
+The security workflow also runs weekly so newly published vulnerabilities are
+detected even when the application source has not changed. Treat a failed
+scheduled scan as a production incident: assess exposure, upgrade or mitigate,
+rebuild the image, and retain the report with the incident record.

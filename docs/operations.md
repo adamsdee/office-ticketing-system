@@ -8,14 +8,16 @@ Required production settings include `BUYBETTER_ENVIRONMENT=production`, a Postg
 
 ## Release procedure
 
-1. Back up the database and confirm the backup completed.
-2. Build an immutable image from the release commit.
-3. Run `alembic upgrade head` as a one-off release task.
-4. On the first deployment only, create the initial administrator as shown below.
-5. Start the image with `python -m backend`.
-6. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
-7. Perform login, ticket creation, assignment, and resolution smoke tests.
-8. Watch error rate, latency, late tickets, and pending email count.
+1. Confirm the commit's CI and Security workflows are green, including the secret scan, vulnerability threshold, PostgreSQL integration test, acceptance test, and container build.
+2. Download and retain the commit-specific SPDX SBOM and vulnerability report with the release record.
+3. Back up the database and confirm the backup completed.
+4. Build an immutable image from the exact release commit.
+5. Run `alembic upgrade head` as a one-off release task.
+6. On the first deployment only, create the initial administrator as shown below.
+7. Start the image with `python -m backend`.
+8. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
+9. Perform login, ticket creation, assignment, and resolution smoke tests.
+10. Watch error rate, latency, late tickets, and pending email count.
 
 The initial administrator command works only while the users table is empty and records an audit event. Supply its password through a temporary secret-store environment variable, then remove that variable:
 
