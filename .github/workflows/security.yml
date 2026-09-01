@@ -32,7 +32,7 @@ jobs:
       - name: Build production image
         run: docker build --pull --tag buybetter-service-desk:security .
       - name: Generate vulnerability report
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: buybetter-service-desk:security
           format: json
@@ -42,7 +42,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "0"
       - name: Enforce vulnerability threshold
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: buybetter-service-desk:security
           format: table
