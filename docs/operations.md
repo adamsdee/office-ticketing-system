@@ -11,10 +11,19 @@ Required production settings include `BUYBETTER_ENVIRONMENT=production`, a Postg
 1. Back up the database and confirm the backup completed.
 2. Build an immutable image from the release commit.
 3. Run `alembic upgrade head` as a one-off release task.
-4. Start the image with `python -m backend`.
-5. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
-6. Perform login, ticket creation, assignment, and resolution smoke tests.
-7. Watch error rate, latency, late tickets, and pending email count.
+4. On the first deployment only, create the initial administrator as shown below.
+5. Start the image with `python -m backend`.
+6. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
+7. Perform login, ticket creation, assignment, and resolution smoke tests.
+8. Watch error rate, latency, late tickets, and pending email count.
+
+The initial administrator command works only while the users table is empty and records an audit event. Supply its password through a temporary secret-store environment variable, then remove that variable:
+
+```powershell
+$env:BUYBETTER_INITIAL_ADMIN_PASSWORD='<from secret store>'
+python -m scripts.create_initial_admin --username first-admin --email admin@example.com --first-name First --last-name Admin
+Remove-Item Env:BUYBETTER_INITIAL_ADMIN_PASSWORD
+```
 
 Run the read-only authenticated smoke gate using a dedicated least-privilege test account:
 

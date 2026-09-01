@@ -31,8 +31,6 @@ class Settings(BaseSettings):
   metrics_token: str | None = None
   allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
   max_request_bytes: int = 5 * 1024 * 1024
-  bootstrap_admin_username: str | None = None
-  bootstrap_admin_password: str | None = None
 
   @property
   def is_production(self) -> bool:
