@@ -316,7 +316,7 @@
       </main>
     </div>
 
-  <dialog id="ticketDialog">
+  <dialog id="ticketDialog" aria-labelledby="ticketDialogTitle">
       <form method="dialog" class="dialog-card">
         <div class="dialog-heading">
           <h2 id="ticketDialogTitle">New Ticket</h2>
@@ -339,10 +339,10 @@
       </form>
   </dialog>
 
-  <dialog id="passwordChangeDialog">
+  <dialog id="passwordChangeDialog" aria-labelledby="passwordChangeTitle">
     <form method="dialog" class="dialog-card small-dialog">
       <div class="dialog-heading">
-        <div><p class="eyebrow">Account security</p><h2>Change Password</h2></div>
+        <div><p class="eyebrow">Account security</p><h2 id="passwordChangeTitle">Change Password</h2></div>
       </div>
       <p class="meta">Your migrated or temporary password must be replaced before continuing.</p>
       <div class="form-grid">
@@ -357,7 +357,7 @@
     </form>
   </dialog>
 
-    <dialog id="userDialog">
+    <dialog id="userDialog" aria-labelledby="userDialogTitle">
       <form method="dialog" class="dialog-card">
         <div class="dialog-heading">
           <h2 id="userDialogTitle">User Profile</h2>
@@ -381,7 +381,7 @@
       </form>
     </dialog>
 
-    <dialog id="assetDialog">
+    <dialog id="assetDialog" aria-labelledby="assetDialogTitle">
       <form method="dialog" class="dialog-card">
         <div class="dialog-heading">
           <h2 id="assetDialogTitle">Asset</h2>
@@ -407,7 +407,7 @@
       </form>
     </dialog>
 
-    <dialog id="historyDialog">
+    <dialog id="historyDialog" aria-labelledby="historyDialogTitle">
       <form method="dialog" class="dialog-card">
         <div class="dialog-heading">
           <h2 id="historyDialogTitle">Ticket History</h2>
@@ -422,10 +422,10 @@
       </form>
     </dialog>
 
-    <dialog id="lookupDialog">
+    <dialog id="lookupDialog" aria-labelledby="lookupDialogTitle">
       <form method="dialog" class="dialog-card small-dialog">
         <div class="dialog-heading">
-          <h2>Add Custom Option</h2>
+          <h2 id="lookupDialogTitle">Add Custom Option</h2>
           <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
         </div>
         <label>Option type<select id="lookupKind"></select></label>

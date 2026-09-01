@@ -983,9 +983,9 @@ function renderNotifications() {
       <div class="notification-list">
         ${items
           .map(
-            (item) => `<button type="button" class="notification-item" data-notification-ticket="${item.id}" role="menuitem">
-              <strong>${item.title}</strong>
-              <span>${item.meta}</span>
+            (item) => `<button type="button" class="notification-item" data-notification-ticket="${escapeAttribute(item.id)}" role="menuitem">
+              <strong>${escapeHtml(item.title)}</strong>
+              <span>${escapeHtml(item.meta)}</span>
             </button>`,
           )
           .join("")}
@@ -1067,9 +1067,9 @@ function renderDashboard() {
 }
 
 function renderQueueItem(ticket) {
-  return `<article class="queue-item" data-queue-ticket="${ticket.id}" tabindex="0" role="button" data-tooltip="Open ${ticket.id} in the ticket detail view.">
-    <div><strong>${ticket.title}</strong><div class="meta">${ticket.id} | ${ticket.team} | ${personName(ticket.requesterId)}</div></div>
-    <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
+  return `<article class="queue-item" data-queue-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" data-tooltip="Open ${escapeAttribute(ticket.id)} in the ticket detail view.">
+    <div><strong>${escapeHtml(ticket.title)}</strong><div class="meta">${escapeHtml(ticket.id)} | ${escapeHtml(ticket.team)} | ${escapeHtml(personName(ticket.requesterId))}</div></div>
+    <span class="countdown-pill ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span>
   </article>`;
 }
 
@@ -1087,22 +1087,29 @@ function renderTickets() {
   const tbody = byId("ticketRows");
   tbody.innerHTML = tickets
     .map(
-      (ticket) => `<tr class="${state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${ticket.id}">
-        <td><strong>${ticket.id}</strong><div class="meta">${ticket.title}</div></td>
-        <td>${personName(ticket.requesterId)}</td>
-        <td>${ticket.category}</td>
-        <td><span class="priority ${priorityClass(ticket.priority)}">${ticket.priority}</span></td>
-        <td>${personName(ticket.assignedToId, "Unassigned")}</td>
-        <td><span class="sla ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span></td>
-        <td>${ticket.status}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
+      (ticket) => `<tr class="${state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ticket ${escapeAttribute(ticket.id)}">
+        <td><strong>${escapeHtml(ticket.id)}</strong><div class="meta">${escapeHtml(ticket.title)}</div></td>
+        <td>${escapeHtml(personName(ticket.requesterId))}</td>
+        <td>${escapeHtml(ticket.category)}</td>
+        <td><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>
+        <td>${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</td>
+        <td><span class="sla ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span></td>
+        <td>${escapeHtml(ticket.status)}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
       </tr>`,
     )
     .join("");
   tbody.querySelectorAll("tr").forEach((row) => {
-    row.addEventListener("click", () => {
+    const openRow = () => {
       state.activeTicketId = row.dataset.ticket;
       saveState();
       renderTickets();
+    };
+    row.addEventListener("click", openRow);
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openRow();
+      }
     });
   });
   if (!tickets.some((ticket) => ticket.id === state.activeTicketId) && tickets[0]) state.activeTicketId = tickets[0].id;
@@ -1112,7 +1119,7 @@ function renderTickets() {
 function renderFilters() {
   const filters = ["all", ...state.lookups.status.map((item) => item.toLowerCase().replaceAll(" ", "_"))];
   byId("ticketFilters").innerHTML = filters
-    .map((filter) => `<button type="button" class="${state.ticketFilter === filter ? "active" : ""}" data-filter="${filter}">${filter.replaceAll("_", " ")}</button>`)
+    .map((filter) => `<button type="button" class="${state.ticketFilter === filter ? "active" : ""}" data-filter="${escapeAttribute(filter)}">${escapeHtml(filter.replaceAll("_", " "))}</button>`)
     .join("");
   byId("ticketFilters").querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1138,7 +1145,7 @@ function renderTicketDetail() {
   const allowedStatuses = editableStatusesForTicket(ticket);
   const supportControls = allowedStatuses.length || canAssignTicketToSelf(ticket)
     ? `<div class="detail-actions">
-        ${allowedStatuses.map((status) => `<button class="secondary-action" type="button" data-status="${status}" data-tooltip="Set this ticket status to ${status}.">${status}</button>`).join("")}
+        ${allowedStatuses.map((status) => `<button class="secondary-action" type="button" data-status="${escapeAttribute(status)}" data-tooltip="Set this ticket status to ${escapeAttribute(status)}.">${escapeHtml(status)}</button>`).join("")}
         ${canAssignTicketToSelf(ticket) ? `<button class="quiet-action" type="button" data-assign data-tooltip="Assign this ticket to yourself.">Assign to me</button>` : ""}
         ${canPauseTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-pause-timer data-tooltip="Pause the 24-hour SLA timer with a required reason.">Pause Timer</button>` : ""}
         ${canResumeTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-resume-timer data-tooltip="Resume the paused SLA timer.">Resume Timer</button>` : ""}
@@ -1156,18 +1163,18 @@ function renderTicketDetail() {
     : "";
   byId("ticketDetail").innerHTML = `<div class="detail-stack">
     <div>
-      <span class="status-pill">${ticket.id}</span>
+      <span class="status-pill">${escapeHtml(ticket.id)}</span>
       <h2>${escapeHtml(ticket.title)}</h2>
       <p>${escapeHtml(ticket.description)}</p>
       <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
     </div>
     <div class="detail-section">
-      <p><strong>Requester:</strong> ${personName(ticket.requesterId)}</p>
+      <p><strong>Requester:</strong> ${escapeHtml(personName(ticket.requesterId))}</p>
       <p><strong>Team:</strong> ${escapeHtml(ticket.team)} | <strong>Assigned:</strong> ${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</p>
-      <p><strong>Created:</strong> ${ticket.createdAt} | <strong>24-hour deadline:</strong> ${ticket.dueAt}</p>
-      <p><strong>SLA:</strong> ${slaStatusText(ticket)}${ticket.slaPauseReason ? ` | <strong>Pause reason:</strong> ${ticket.slaPauseReason}` : ""}</p>
-      ${ticket.resolvedAt ? `<p><strong>Resolved:</strong> ${ticket.resolvedAt} | <strong>Reopen until:</strong> ${ticket.reopenUntil || "-"}</p>` : ""}
-      ${ticket.closedAt ? `<p><strong>Closed:</strong> ${ticket.closedAt}</p>` : ""}
+      <p><strong>Created:</strong> ${escapeHtml(ticket.createdAt)} | <strong>24-hour deadline:</strong> ${escapeHtml(ticket.dueAt)}</p>
+      <p><strong>SLA:</strong> ${escapeHtml(slaStatusText(ticket))}${ticket.slaPauseReason ? ` | <strong>Pause reason:</strong> ${escapeHtml(ticket.slaPauseReason)}` : ""}</p>
+      ${ticket.resolvedAt ? `<p><strong>Resolved:</strong> ${escapeHtml(ticket.resolvedAt)} | <strong>Reopen until:</strong> ${escapeHtml(ticket.reopenUntil || "-")}</p>` : ""}
+      ${ticket.closedAt ? `<p><strong>Closed:</strong> ${escapeHtml(ticket.closedAt)}</p>` : ""}
       <p><strong>Category:</strong> ${escapeHtml(ticket.category)} | <strong>Channel:</strong> ${escapeHtml(ticket.channel)}</p>
       <p><strong>Impact:</strong> ${escapeHtml(ticket.impact)} | <strong>Urgency:</strong> ${escapeHtml(ticket.urgency)}</p>
     </div>
@@ -1192,7 +1199,7 @@ function renderTicketDetail() {
         <h2>History</h2>
         <button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button>
       </div>
-      ${ticket.history.slice(-4).map((item) => `<p class="meta">${item.at} | ${personName(item.actorId)} | ${item.action}</p>`).join("")}
+      ${ticket.history.slice(-4).map((item) => `<p class="meta">${escapeHtml(item.at)} | ${escapeHtml(personName(item.actorId))} | ${escapeHtml(item.action)}</p>`).join("")}
     </div>
   </div>`;
   byId("ticketDetail").querySelectorAll("[data-status]").forEach((button) => {
@@ -1287,7 +1294,7 @@ function assignablePeopleForTicket(ticket) {
 function assigneeOptions(ticket) {
   const people = assignablePeopleForTicket(ticket);
   if (!people.length) return `<option value="">No eligible assignee available</option>`;
-  return people.map((person) => `<option value="${person.id}" ${ticket.assignedToId === person.id ? "selected" : ""}>${roles[person.role].label} - ${fullName(person)}</option>`).join("");
+  return people.map((person) => `<option value="${escapeAttribute(person.id)}" ${ticket.assignedToId === person.id ? "selected" : ""}>${escapeHtml(roles[person.role].label)} - ${escapeHtml(fullName(person))}</option>`).join("");
 }
 
 function assignmentTooltip() {
@@ -1366,28 +1373,28 @@ function renderAssets() {
     assets
       .map(
         (asset) => `<tr class="${asset.archived ? "archived-asset-row" : ""}">
-          <td><strong>${asset.device}</strong></td>
-          <td>${asset.brandModel}</td>
-          <td>${asset.serialNumber}</td>
-          <td>${asset.os}</td>
-          <td><span class="status-pill">${titleCase(asset.status)}</span></td>
-          <td><span class="condition-pill condition-${asset.condition}">${titleCase(asset.condition)}</span></td>
-          <td>${asset.remark || "-"}</td>
-          <td>${asset.currentUser || "-"}</td>
-          <td>${asset.assignedDate || "-"}</td>
-          <td>${asset.returnedDate || "-"}</td>
+          <td><strong>${escapeHtml(asset.device)}</strong></td>
+          <td>${escapeHtml(asset.brandModel)}</td>
+          <td>${escapeHtml(asset.serialNumber)}</td>
+          <td>${escapeHtml(asset.os)}</td>
+          <td><span class="status-pill">${escapeHtml(titleCase(asset.status))}</span></td>
+          <td><span class="condition-pill condition-${escapeAttribute(asset.condition)}">${escapeHtml(titleCase(asset.condition))}</span></td>
+          <td>${escapeHtml(asset.remark || "-")}</td>
+          <td>${escapeHtml(asset.currentUser || "-")}</td>
+          <td>${escapeHtml(asset.assignedDate || "-")}</td>
+          <td>${escapeHtml(asset.returnedDate || "-")}</td>
           <td>
             <details class="row-action-menu">
               <summary aria-label="Asset actions" data-tooltip="Open asset actions.">&#8942;</summary>
               <div class="row-action-list">
-                <button type="button" data-asset-action="edit" data-asset-id="${asset.id}">Edit</button>
-                <button type="button" data-asset-action="archive" data-asset-id="${asset.id}" ${asset.archived ? "disabled" : ""}>Archive</button>
-                <button type="button" data-asset-action="download-history" data-asset-id="${asset.id}">Download History</button>
-                <button type="button" data-asset-action="delete" data-asset-id="${asset.id}">Delete</button>
+                <button type="button" data-asset-action="edit" data-asset-id="${escapeAttribute(asset.id)}">Edit</button>
+                <button type="button" data-asset-action="archive" data-asset-id="${escapeAttribute(asset.id)}" ${asset.archived ? "disabled" : ""}>Archive</button>
+                <button type="button" data-asset-action="download-history" data-asset-id="${escapeAttribute(asset.id)}">Download History</button>
+                <button type="button" data-asset-action="delete" data-asset-id="${escapeAttribute(asset.id)}">Delete</button>
               </div>
             </details>
           </td>
-          <td>${asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-"}</td>
+          <td>${escapeHtml(asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-")}</td>
         </tr>`,
       )
       .join("") || `<tr><td colspan="12">${emptyState(query ? "No asset matched that search." : "No assets have been added.")}</td></tr>`;
@@ -1494,7 +1501,7 @@ function renderAssetCounters() {
     counters.push([`Total ${titleCase(deviceType)}`, state.assets.filter((asset) => isDeviceType(asset, deviceType)).length, "var(--primary-dark)"]);
   });
   byId("assetMetricGrid").innerHTML = counters
-    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
+    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${escapeHtml(label)}</span></article>`)
     .join("");
 }
 
@@ -1854,30 +1861,30 @@ function renderPeople() {
   byId("peopleGrid").innerHTML =
     people
       .map(
-        (person) => `<article class="person-card ${person.archived ? "archived-person" : ""}" data-person-id="${person.id}" tabindex="0" role="button" data-tooltip="Open full profile, history, and activity.">
-        <div class="person-avatar">${personInitials(person)}</div>
+        (person) => `<article class="person-card ${person.archived ? "archived-person" : ""}" data-person-id="${escapeAttribute(person.id)}" tabindex="0" role="button" data-tooltip="Open full profile, history, and activity.">
+        <div class="person-avatar">${escapeHtml(personInitials(person))}</div>
         <div class="person-card-title">
-          <strong>${fullName(person)}</strong>
+          <strong>${escapeHtml(fullName(person))}</strong>
           ${person.archived ? `<span class="status-pill archived-pill">Archived</span>` : ""}
         </div>
-        <p class="meta">${roles[person.role].label} | ${person.department} | ${person.team}</p>
-        <p class="person-card-content">${person.email}<br><span class="meta">Username: ${person.username}</span><br><span class="meta">Lead: ${person.leadId ? personName(person.leadId) : "None"}</span></p>
+        <p class="meta">${escapeHtml(roles[person.role].label)} | ${escapeHtml(person.department)} | ${escapeHtml(person.team)}</p>
+        <p class="person-card-content">${escapeHtml(person.email)}<br><span class="meta">Username: ${escapeHtml(person.username)}</span><br><span class="meta">Lead: ${escapeHtml(person.leadId ? personName(person.leadId) : "None")}</span></p>
         <div class="person-card-actions">
           ${
             canEditUser(person)
-              ? `<button class="secondary-action" type="button" data-edit-user="${person.id}" data-tooltip="Edit this user's profile and login information.">Edit Profile</button>`
+              ? `<button class="secondary-action" type="button" data-edit-user="${escapeAttribute(person.id)}" data-tooltip="Edit this user's profile and login information.">Edit Profile</button>`
               : ""
           }
           ${
             canArchiveOrDeleteUser(person)
               ? person.archived
-                ? `<button class="secondary-action" type="button" data-restore-user="${person.id}" data-tooltip="Restore this user's login access.">Restore</button>`
-                : `<button class="quiet-action" type="button" data-archive-user="${person.id}" data-tooltip="Archive this user and disable their login access.">Archive</button>`
+                ? `<button class="secondary-action" type="button" data-restore-user="${escapeAttribute(person.id)}" data-tooltip="Restore this user's login access.">Restore</button>`
+                : `<button class="quiet-action" type="button" data-archive-user="${escapeAttribute(person.id)}" data-tooltip="Archive this user and disable their login access.">Archive</button>`
               : ""
           }
           ${
             canArchiveOrDeleteUser(person)
-              ? `<button class="danger-action" type="button" data-delete-user="${person.id}" data-tooltip="Archive this user while retaining audit history.">Archive</button>`
+              ? `<button class="danger-action" type="button" data-delete-user="${escapeAttribute(person.id)}" data-tooltip="Archive this user while retaining audit history.">Archive</button>`
               : ""
           }
         </div>
@@ -1946,11 +1953,11 @@ function renderPeopleDetailLayer() {
   const tickets = userTickets(person.id);
   const logs = userActivityLogs(person.id);
   byId("peopleDetailContent").innerHTML = `<div class="people-detail-header">
-      <div class="person-avatar large-avatar">${personInitials(person)}</div>
+      <div class="person-avatar large-avatar">${escapeHtml(personInitials(person))}</div>
       <div>
-        <span class="status-pill">${roles[person.role].label}</span>
-        <h2>${fullName(person)}</h2>
-        <p class="meta">${person.email || "No email"} | ${person.department || "No department"}</p>
+        <span class="status-pill">${escapeHtml(roles[person.role].label)}</span>
+        <h2>${escapeHtml(fullName(person))}</h2>
+        <p class="meta">${escapeHtml(person.email || "No email")} | ${escapeHtml(person.department || "No department")}</p>
       </div>
     </div>
     <div class="detail-actions">
@@ -1958,18 +1965,18 @@ function renderPeopleDetailLayer() {
       <button class="secondary-action" type="button" data-download-user="history">Download History</button>
       <button class="secondary-action" type="button" data-download-user="activity">Download Activity</button>
       <button class="secondary-action" type="button" data-download-user="all">Download All</button>
-      ${canManage() ? `<button class="primary-action" type="button" data-reset-password="${person.id}">Send Password Reset</button>` : ""}
+      ${canManage() ? `<button class="primary-action" type="button" data-reset-password="${escapeAttribute(person.id)}">Send Password Reset</button>` : ""}
     </div>
     <section class="detail-section">
-      ${personDetailRows(person).map(([label, value]) => `<div class="detail-row"><strong>${label}</strong><span>${value || "-"}</span></div>`).join("")}
+      ${personDetailRows(person).map(([label, value]) => `<div class="detail-row"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value || "-")}</span></div>`).join("")}
     </section>
     <section class="detail-section">
       <h3>User History</h3>
-      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${ticket.id} | ${ticket.status}</strong><p class="meta">${ticket.createdAt} | ${ticket.title}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
+      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${escapeHtml(ticket.id)} | ${escapeHtml(ticket.status)}</strong><p class="meta">${escapeHtml(ticket.createdAt)} | ${escapeHtml(ticket.title)}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
     </section>
     <section class="detail-section">
       <h3>Activity</h3>
-      <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${formatActionName(log.action)}</strong><p>${log.details}</p><p class="meta">${log.at}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
+      <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${escapeHtml(formatActionName(log.action))}</strong><p>${escapeHtml(log.details)}</p><p class="meta">${escapeHtml(log.at)}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
     </section>`;
   byId("peopleDetailLayer").classList.remove("is-hidden");
   byId("peopleDetailContent").querySelectorAll("[data-download-user]").forEach((button) => {
@@ -2238,7 +2245,7 @@ function renderKnowledge() {
   state.activeArticleTitle = selected?.title || "";
   byId("articleList").innerHTML = visibleArticles
     .map(
-      (article, index) => `<button class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""}" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${article.title}</strong><p class="meta">${article.category} | ${article.visibility}</p></button>`,
+      (article, index) => `<button class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""}" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${escapeHtml(article.title)}</strong><p class="meta">${escapeHtml(article.category)} | ${escapeHtml(article.visibility)}</p></button>`,
     )
     .join("") || emptyState(query ? "No article matched that keyword." : "No knowledge articles yet.");
   byId("articleDetail").innerHTML = selected ? knowledgeArticleDetail(selected) : emptyState("Select an article to view its content.");
@@ -2302,9 +2309,9 @@ function normalizeArticle(article) {
 
 function knowledgeArticleDetail(article) {
   return `<div>
-    <span class="status-pill">${article.category}</span>
-    <h2>${article.title}</h2>
-    <p class="meta">${article.visibility}</p>
+    <span class="status-pill">${escapeHtml(article.category)}</span>
+    <h2>${escapeHtml(article.title)}</h2>
+    <p class="meta">${escapeHtml(article.visibility)}</p>
   </div>
   <div class="knowledge-content">${paragraphsFromText(article.content)}</div>`;
 }
@@ -2331,7 +2338,7 @@ async function createKnowledgeArticle() {
 function paragraphsFromText(text) {
   return String(text || "")
     .split(/\n{2,}/)
-    .map((paragraph) => `<p>${paragraph.trim()}</p>`)
+    .map((paragraph) => `<p>${escapeHtml(paragraph.trim())}</p>`)
     .join("");
 }
 
@@ -2350,7 +2357,7 @@ function escapeAttribute(value) {
 
 function renderSettings() {
   byId("lookupList").innerHTML = Object.entries(state.lookups)
-    .map(([kind, values]) => `<div class="lookup-row"><div><strong>${titleCase(kind)}</strong><p class="meta">${values.join(", ")}</p></div></div>`)
+    .map(([kind, values]) => `<div class="lookup-row"><div><strong>${escapeHtml(titleCase(kind))}</strong><p class="meta">${escapeHtml(values.join(", "))}</p></div></div>`)
     .join("");
   byId("roleMatrix").innerHTML = Object.entries(roles)
     .map(([key, role]) => `<div class="role-row"><div><strong>${role.label}</strong><ul>${role.permissions.map((item) => `<li>${item}</li>`).join("")}</ul></div><span class="status-pill">${role.views.length} modules</span></div>`)
@@ -2564,7 +2571,7 @@ function populateFilterSelect(id, options, selectedValue) {
   const select = byId(id);
   const hasSelected = options.some(([value]) => value === selectedValue);
   const finalOptions = hasSelected || !selectedValue || selectedValue === "all" ? options : [...options, [selectedValue, selectedValue]];
-  select.innerHTML = finalOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+  select.innerHTML = finalOptions.map(([value, label]) => `<option value="${escapeAttribute(value)}">${escapeHtml(label)}</option>`).join("");
   select.value = hasSelected ? selectedValue : "all";
   if (!hasSelected && selectedValue !== "all") state.activityLogFilters[id === "activityUserFilter" ? "user" : id === "activityActionFilter" ? "activity" : "status"] = "all";
 }
@@ -2574,7 +2581,7 @@ function uniqueValues(values) {
 }
 
 function renderActivityLogItem(log, selected = false) {
-  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${log.id}" data-tooltip="Show the full activity log details."><strong>${formatActionName(log.action)}</strong><span>${log.details}</span><span class="meta">${log.at} | ${personName(log.actorId)}</span></button>`;
+  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${escapeAttribute(log.id)}" data-tooltip="Show the full activity log details."><strong>${escapeHtml(formatActionName(log.action))}</strong><span>${escapeHtml(log.details)}</span><span class="meta">${escapeHtml(log.at)} | ${escapeHtml(personName(log.actorId))}</span></button>`;
 }
 
 function selectActivityLog(logId) {
@@ -2599,7 +2606,7 @@ function renderActivityLogDetail(log) {
     ["Full Details", log.details],
   ];
   byId("activityLogDetail").innerHTML = rows
-    .map(([label, value]) => `<div class="detail-row"><span>${label}</span><strong>${value || "-"}</strong></div>`)
+    .map(([label, value]) => `<div class="detail-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "-")}</strong></div>`)
     .join("");
 }
 
@@ -2704,7 +2711,7 @@ function openHistoryDialog(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   byId("historyDialogTitle").textContent = `${ticket.id} History`;
   byId("historyList").innerHTML = ticket.history
-    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${item.action}</strong><p class="meta">${item.at} | ${personName(item.actorId)}</p></article>`)
+    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(item.at)} | ${escapeHtml(personName(item.actorId))}</p></article>`)
     .join("");
   byId("editHistory").hidden = true;
   showDialog("historyDialog", context);
@@ -2747,7 +2754,7 @@ function addTicketHistory(ticket, action) {
 }
 
 function populateSelect(id, values, selected = values[0]) {
-  byId(id).innerHTML = values.map((value) => `<option value="${value}">${titleCase(value)}</option>`).join("");
+  byId(id).innerHTML = values.map((value) => `<option value="${escapeAttribute(value)}">${escapeHtml(titleCase(value))}</option>`).join("");
   byId(id).value = values.includes(selected) ? selected : values[0];
 }
 
