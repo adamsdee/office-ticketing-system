@@ -18,8 +18,9 @@ from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
 from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
-from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
+from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
+from .sla import ensure_notification, queue_email
 
 
 ALLOWED_TRANSITIONS = {
@@ -184,6 +185,9 @@ def ticket_dict(ticket: Ticket) -> dict:
     "dueAt": ticket.due_at.isoformat(), "treatedAt": ticket.treated_at.isoformat() if ticket.treated_at else None,
     "resolvedAt": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
     "closedAt": ticket.closed_at.isoformat() if ticket.closed_at else None, "version": ticket.version,
+    "slaPaused": ticket.timer_paused_at is not None,
+    "slaPausedAt": ticket.timer_paused_at.isoformat() if ticket.timer_paused_at else None,
+    "totalPausedMs": ticket.paused_seconds * 1000,
   }
 
 
@@ -277,13 +281,25 @@ def list_tickets(user: User = Depends(get_active_user), db: Session = Depends(ge
 @app.post("/api/tickets", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
 def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
   now = utcnow()
+  admins = list(db.scalars(select(User).where(User.role == "admin", User.active.is_(True), User.archived.is_(False))))
+  assignee = None
+  if admins:
+    loads = {
+      admin.id: db.scalar(select(func.count(Ticket.id)).where(Ticket.assigned_to_id == admin.id, Ticket.status.not_in(["Resolved", "Closed"]))) or 0
+      for admin in admins
+    }
+    assignee = min(admins, key=lambda admin: (loads[admin.id], admin.first_name, admin.last_name))
   ticket = Ticket(
-    id=new_id("TK"), requester_id=user.id, status="Open", due_at=now + timedelta(hours=24),
+    id=new_id("TK"), requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
+    status="Open", due_at=now + timedelta(hours=24),
     **payload.model_dump(),
   )
   db.add(ticket)
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Created ticket", details={}))
   record_audit(db, request, user, "ticket.created", "ticket", ticket.id, after=payload.model_dump())
+  if assignee:
+    ensure_notification(db, assignee.id, "ticket_assigned", f"Ticket {ticket.id} assigned to you", ticket.title, ticket.id)
+    queue_email(db, assignee.email, f"Ticket assigned: {ticket.id}", f"{ticket.title}\n\nPriority: {ticket.priority}", "ticket_assigned", ticket.id)
   db.commit()
   db.refresh(ticket)
   return ticket_dict(ticket)
@@ -340,6 +356,72 @@ def add_comment(ticket_id: str, payload: CommentCreate, request: Request, user: 
   record_audit(db, request, user, "ticket.comment_created", "ticket", ticket.id, after={"comment_id": comment.id, "internal": payload.internal})
   db.commit()
   return {"id": comment.id, "ticketId": ticket.id, "authorId": user.id, "body": comment.body, "internal": comment.internal, "createdAt": comment.created_at.isoformat()}
+
+
+@app.post("/api/tickets/{ticket_id}/pause", dependencies=[Depends(require_csrf)])
+def pause_ticket(ticket_id: str, payload: TicketAction, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  if actor.role not in {"super_admin", "admin"} and not (actor.role == "team_lead" and ticket.assigned_to_id == actor.id):
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permission")
+  if ticket.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
+  if ticket.timer_paused_at or ticket.status in {"Resolved", "Closed"}:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket timer cannot be paused")
+  if not payload.reason or not payload.reason.strip():
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A pause reason is required")
+  ticket.timer_paused_at = utcnow()
+  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="SLA timer paused", details={"reason": payload.reason.strip()}))
+  record_audit(db, request, actor, "ticket.timer_paused", "ticket", ticket.id, after={"reason": payload.reason.strip()})
+  db.commit()
+  db.refresh(ticket)
+  return ticket_dict(ticket)
+
+
+@app.post("/api/tickets/{ticket_id}/resume", dependencies=[Depends(require_csrf)])
+def resume_ticket(ticket_id: str, payload: TicketAction, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  if actor.role not in {"super_admin", "admin"} and not (actor.role == "team_lead" and ticket.assigned_to_id == actor.id):
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permission")
+  if ticket.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
+  if not ticket.timer_paused_at:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket timer is not paused")
+  paused_at = ticket.timer_paused_at.replace(tzinfo=UTC) if ticket.timer_paused_at.tzinfo is None else ticket.timer_paused_at
+  elapsed = max(0, int((utcnow() - paused_at).total_seconds()))
+  ticket.paused_seconds += elapsed
+  ticket.due_at = ticket.due_at + timedelta(seconds=elapsed)
+  ticket.timer_paused_at = None
+  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="SLA timer resumed", details={"paused_seconds": elapsed}))
+  record_audit(db, request, actor, "ticket.timer_resumed", "ticket", ticket.id, after={"paused_seconds": elapsed})
+  db.commit()
+  db.refresh(ticket)
+  return ticket_dict(ticket)
+
+
+@app.post("/api/tickets/{ticket_id}/reopen", dependencies=[Depends(require_csrf)])
+def reopen_ticket(ticket_id: str, payload: TicketAction, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket or ticket.requester_id != actor.id:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  if ticket.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
+  resolved_at = ticket.resolved_at.replace(tzinfo=UTC) if ticket.resolved_at and ticket.resolved_at.tzinfo is None else ticket.resolved_at
+  if ticket.status != "Resolved" or not resolved_at or resolved_at < utcnow() - timedelta(hours=24):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The reopen window has expired")
+  ticket.status = "Reopened"
+  ticket.resolved_at = None
+  ticket.closed_at = None
+  ticket.treated_at = None
+  ticket.due_at = utcnow() + timedelta(hours=24)
+  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="Ticket reopened by requester", details={"reason": payload.reason or ""}))
+  record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or ""})
+  db.commit()
+  db.refresh(ticket)
+  return ticket_dict(ticket)
 
 
 @app.get("/api/users", response_model=list[UserSummary])

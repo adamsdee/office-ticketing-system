@@ -1382,38 +1382,28 @@ function canResumeTicketTimer(ticket) {
   return currentRole() === "team_lead" && ticket.assignedToId === currentUser().id;
 }
 
-function pauseTicketTimer(ticketId) {
+async function pauseTicketTimer(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canPauseTicketTimer(ticket)) return notify("You cannot pause this ticket timer.");
   const reason = prompt("State the reason for pausing this ticket timer");
   if (!reason?.trim()) return notify("A pause reason is required.");
-  ticket.slaPaused = true;
-  ticket.slaPausedAt = nowText();
-  ticket.slaPausedBy = currentUser().id;
-  ticket.slaPauseReason = reason.trim();
-  ticket.slaPausedRemainingMs = Math.max(0, remainingMs(ticket));
-  addTicketHistory(ticket, `SLA timer paused. Reason: ${ticket.slaPauseReason}`);
-  logActivity(currentUser().id, "ticket_timer_paused", `${ticket.id} timer paused. Reason: ${ticket.slaPauseReason}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/pause`, {
+      method: "POST", body: JSON.stringify({ version: ticket.version, reason: reason.trim() }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
-function resumeTicketTimer(ticketId) {
+async function resumeTicketTimer(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canResumeTicketTimer(ticket)) return notify("You cannot resume this ticket timer.");
-  const pausedAt = dateFromText(ticket.slaPausedAt || nowText());
-  const pausedMs = Math.max(0, appNow().getTime() - pausedAt.getTime());
-  ticket.totalPausedMs = Number(ticket.totalPausedMs || 0) + pausedMs;
-  ticket.dueAt = formatDateTime(new Date(appNow().getTime() + Number(ticket.slaPausedRemainingMs || 0)));
-  ticket.slaPaused = false;
-  ticket.slaPausedAt = "";
-  ticket.slaPausedBy = "";
-  ticket.slaPauseReason = "";
-  ticket.slaPausedRemainingMs = 0;
-  addTicketHistory(ticket, `SLA timer resumed. New deadline: ${ticket.dueAt}`);
-  logActivity(currentUser().id, "ticket_timer_resumed", `${ticket.id} timer resumed with deadline ${ticket.dueAt}`);
-  saveState();
-  renderCurrentView();
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/resume`, {
+      method: "POST", body: JSON.stringify({ version: ticket.version }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function canReopenTicket(ticket) {
@@ -1422,23 +1412,16 @@ function canReopenTicket(ticket) {
   return dateFromText(ticket.reopenUntil || addHours(ticket.resolvedAt || nowText(), REOPEN_HOURS)) > appNow();
 }
 
-function reopenTicket(ticketId) {
+async function reopenTicket(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canReopenTicket(ticket)) return notify("This ticket can no longer be reopened.");
-  ticket.status = "Reopened";
-  ticket.treatedAt = "";
-  ticket.resolvedAt = "";
-  ticket.reopenUntil = "";
-  ticket.closedAt = "";
-  ticket.dueAt = addHours(nowText(), TREATMENT_HOURS);
-  ticket.slaPaused = false;
-  ticket.slaPausedAt = "";
-  ticket.slaPauseReason = "";
-  ticket.slaPausedRemainingMs = 0;
-  addTicketHistory(ticket, `Reopened by requester ${fullName(currentUser())}. New 24-hour deadline: ${ticket.dueAt}`);
-  logActivity(currentUser().id, "ticket_reopened", `${ticket.id} reopened by requester`);
-  saveState();
-  renderCurrentView();
+  const reason = prompt("Why are you reopening this ticket?") || "";
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/reopen`, {
+      method: "POST", body: JSON.stringify({ version: ticket.version, reason }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function assetMatchesSearch(asset, query) {

@@ -20,6 +20,13 @@ class Settings(BaseSettings):
   session_hours: int = 12
   secure_cookies: bool = False
   public_base_url: str = "http://127.0.0.1:8000"
+  smtp_host: str | None = None
+  smtp_port: int = 587
+  smtp_username: str | None = None
+  smtp_password: str | None = None
+  smtp_from_email: str | None = None
+  smtp_from_name: str = "BuyBetter Service Desk"
+  smtp_use_tls: bool = True
   allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
   max_request_bytes: int = 5 * 1024 * 1024
   bootstrap_admin_username: str | None = None

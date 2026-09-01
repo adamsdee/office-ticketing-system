@@ -59,6 +59,11 @@ class CommentCreate(BaseModel):
   internal: bool = False
 
 
+class TicketAction(BaseModel):
+  version: int = Field(ge=1)
+  reason: str | None = Field(default=None, max_length=500)
+
+
 class PasswordChange(BaseModel):
   current_password: str = Field(min_length=1, max_length=1024)
   new_password: str = Field(min_length=12, max_length=1024)

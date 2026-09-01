@@ -42,3 +42,18 @@ The production backend must not replace the legacy entry point until:
 4. End-to-end tests pass for all four roles.
 5. PostgreSQL, HTTPS, backups, monitoring, email delivery, and scheduled SLA jobs
    are configured in staging.
+
+## Scheduled jobs
+
+Run these commands from the same release and environment as the web service:
+
+```powershell
+python scripts/process_sla.py
+python scripts/send_email_outbox.py
+```
+
+`process_sla.py` is idempotent and should run every minute. It creates one late
+notification per ticket/recipient and closes resolved tickets only after the
+24-hour requester window. `send_email_outbox.py` may run every minute and uses
+exponential retry delays. SMTP credentials must be supplied through
+`BUYBETTER_SMTP_*` deployment secrets.

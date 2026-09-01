@@ -9,8 +9,9 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app
-from backend.models import EmailOutbox, PasswordResetToken, Ticket, User, utcnow
+from backend.models import EmailOutbox, Notification, PasswordResetToken, Ticket, User, utcnow
 from backend.security import password_hasher
+from backend.sla import process_sla
 
 
 class ProductionApiTests(unittest.TestCase):
@@ -174,6 +175,43 @@ class ProductionApiTests(unittest.TestCase):
     with self.session_factory() as db:
       self.assertEqual(db.query(PasswordResetToken).count(), 1)
       self.assertEqual(db.query(EmailOutbox).count(), 1)
+
+  def test_admin_can_pause_and_resume_ticket_timer(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    paused = self.client.post(
+      "/api/tickets/TK-ONE/pause", json={"version": 1, "reason": "Awaiting vendor"},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(paused.status_code, 200, paused.text)
+    self.assertTrue(paused.json()["slaPaused"])
+    resumed = self.client.post(
+      "/api/tickets/TK-ONE/resume", json={"version": paused.json()["version"]},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(resumed.status_code, 200, resumed.text)
+    self.assertFalse(resumed.json()["slaPaused"])
+
+  def test_sla_job_is_idempotent(self):
+    with self.session_factory.begin() as db:
+      ticket = db.get(Ticket, "TK-ONE")
+      ticket.assigned_to_id = "U-ADMIN"
+      ticket.due_at = utcnow() - timedelta(hours=2)
+    with self.session_factory() as db:
+      first = process_sla(db)
+      second = process_sla(db)
+      self.assertEqual(first["late_notifications"], 1)
+      self.assertEqual(second["late_notifications"], 0)
+      self.assertEqual(db.query(Notification).filter(Notification.kind == "ticket_late").count(), 1)
+
+  def test_sla_job_closes_resolved_ticket_after_window(self):
+    with self.session_factory.begin() as db:
+      ticket = db.get(Ticket, "TK-ONE")
+      ticket.status = "Resolved"
+      ticket.resolved_at = utcnow() - timedelta(hours=25)
+    with self.session_factory() as db:
+      result = process_sla(db)
+      self.assertEqual(result["closed_tickets"], 1)
+      self.assertEqual(db.get(Ticket, "TK-ONE").status, "Closed")
 
 
 if __name__ == "__main__":
