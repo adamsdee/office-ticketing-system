@@ -57,3 +57,12 @@ notification per ticket/recipient and closes resolved tickets only after the
 24-hour requester window. `send_email_outbox.py` may run every minute and uses
 exponential retry delays. SMTP credentials must be supplied through
 `BUYBETTER_SMTP_*` deployment secrets.
+
+## Bulk imports
+
+People and asset imports use a preview/commit protocol. The preview validates
+every row, rejects duplicate identifiers inside the file, resolves existing
+records, and returns their expected versions. Commit repeats validation inside
+one database transaction. If any record changed after preview, no row is
+written. New user rows require a temporary password of at least 12 characters
+and are forced to replace it at first sign-in.

@@ -18,7 +18,7 @@ from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
 from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
-from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
+from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 from .sla import ensure_notification, queue_email
 
@@ -498,6 +498,63 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, actor: User
   return target
 
 
+@app.post("/api/imports/users", dependencies=[Depends(require_csrf)])
+def bulk_users(payload: BulkUserRequest, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  usernames = [row.username.strip().lower() for row in payload.rows]
+  emails = [row.email.strip().lower() for row in payload.rows]
+  if len(usernames) != len(set(usernames)) or len(emails) != len(set(emails)):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Duplicate username or email within import")
+  existing_users = list(db.scalars(select(User).where(or_(func.lower(User.username).in_(usernames), func.lower(User.email).in_(emails)))))
+  by_username = {item.username.lower(): item for item in existing_users}
+  email_owner = {item.email.lower(): item for item in existing_users}
+  plan = []
+  for index, row in enumerate(payload.rows, start=1):
+    username = row.username.strip().lower()
+    email = row.email.strip().lower()
+    existing = by_username.get(username)
+    if email in email_owner and email_owner[email] is not existing:
+      raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Row {index}: email belongs to another account")
+    if row.role == "super_admin" and actor.role != "super_admin":
+      raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Row {index}: only Super Admin can grant that role")
+    if existing and not can_manage_user(actor, existing):
+      raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Row {index}: account cannot be managed")
+    if not existing and not row.temporary_password:
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Row {index}: new account requires a temporary password")
+    if row.lead_id and not db.get(User, row.lead_id):
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Row {index}: team lead not found")
+    if payload.commit and row.expected_version != (existing.version if existing else 0):
+      raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Row {index}: account changed after preview")
+    normalized = row.model_dump()
+    normalized.update({"username": username, "email": email, "expected_version": existing.version if existing else 0})
+    plan.append({"row": index, "action": "update" if existing else "create", "data": normalized})
+  if not payload.commit:
+    return {"valid": True, "created": sum(item["action"] == "create" for item in plan), "updated": sum(item["action"] == "update" for item in plan), "rows": [item["data"] for item in plan]}
+  try:
+    for item in plan:
+      row = item["data"]
+      existing = by_username.get(row["username"])
+      if existing:
+        before = user_snapshot(existing)
+        for key in ("first_name", "last_name", "email", "role", "department", "team", "lead_id"):
+          setattr(existing, key, row[key].strip() if isinstance(row[key], str) else row[key])
+        record_audit(db, request, actor, "user.bulk_updated", "user", existing.id, before=before, after=user_snapshot(existing))
+      else:
+        created = User(
+          username=row["username"], password_hash=hash_password(row["temporary_password"]),
+          first_name=row["first_name"].strip(), last_name=row["last_name"].strip(), email=row["email"], role=row["role"],
+          department=row["department"].strip(), team=row["team"].strip(), lead_id=row["lead_id"], must_change_password=True,
+        )
+        db.add(created)
+        db.flush()
+        record_audit(db, request, actor, "user.bulk_created", "user", created.id, after=user_snapshot(created))
+    db.commit()
+  except (IntegrityError, StaleDataError, ValueError) as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Bulk user import was cancelled due to a conflict") from exc
+  return {"ok": True, "created": sum(item["action"] == "create" for item in plan), "updated": sum(item["action"] == "update" for item in plan)}
+
+
 @app.get("/api/assets")
 def list_assets(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 100, offset: int = 0):
   require_roles(user, "super_admin", "admin")
@@ -579,6 +636,51 @@ def archive_asset(asset_id: str, request: Request, actor: User = Depends(get_act
   db.add(AssetHistory(asset_id=asset.id, actor_id=actor.id, action="Asset archived", details={}))
   record_audit(db, request, actor, "asset.archived", "asset", asset.id, before=asset_snapshot(asset))
   db.commit()
+
+
+@app.post("/api/imports/assets", dependencies=[Depends(require_csrf)])
+def bulk_assets(payload: BulkAssetRequest, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  serials = [row.serial_number.strip().lower() for row in payload.rows]
+  tags = [row.asset_tag.strip().lower() for row in payload.rows if row.asset_tag]
+  if len(serials) != len(set(serials)) or len(tags) != len(set(tags)):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Duplicate serial number or asset tag within import")
+  existing_assets = list(db.scalars(select(Asset).where(func.lower(Asset.serial_number).in_(serials))))
+  by_serial = {item.serial_number.lower(): item for item in existing_assets}
+  plan = []
+  for index, row in enumerate(payload.rows, start=1):
+    existing = by_serial.get(row.serial_number.strip().lower())
+    if row.assigned_user_id and not db.get(User, row.assigned_user_id):
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Row {index}: assigned user not found")
+    if payload.commit and row.expected_version != (existing.version if existing else 0):
+      raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Row {index}: asset changed after preview")
+    normalized = row.model_dump()
+    normalized["expected_version"] = existing.version if existing else 0
+    plan.append({"row": index, "action": "update" if existing else "create", "data": normalized})
+  if not payload.commit:
+    return {"valid": True, "created": sum(item["action"] == "create" for item in plan), "updated": sum(item["action"] == "update" for item in plan), "rows": [item["data"] for item in plan]}
+  try:
+    for item in plan:
+      row = item["data"]
+      existing = by_serial.get(row["serial_number"].strip().lower())
+      values = AssetCreate(**{key: value for key, value in row.items() if key != "expected_version"})
+      if existing:
+        before = asset_snapshot(existing)
+        apply_asset_payload(existing, values, db)
+        db.add(AssetHistory(asset_id=existing.id, actor_id=actor.id, assigned_user_id=existing.assigned_user_id, action="Updated by bulk import", details={}))
+        record_audit(db, request, actor, "asset.bulk_updated", "asset", existing.id, before=before, after=asset_snapshot(existing))
+      else:
+        created = Asset(id=new_id("AS"), device="pending", brand_model="pending", serial_number=new_id("serial"), status="unassigned", condition="good")
+        apply_asset_payload(created, values, db)
+        db.add(created)
+        db.flush()
+        db.add(AssetHistory(asset_id=created.id, actor_id=actor.id, assigned_user_id=created.assigned_user_id, action="Created by bulk import", details={}))
+        record_audit(db, request, actor, "asset.bulk_created", "asset", created.id, after=asset_snapshot(created))
+    db.commit()
+  except (IntegrityError, StaleDataError) as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Bulk asset import was cancelled due to a conflict") from exc
+  return {"ok": True, "created": sum(item["action"] == "create" for item in plan), "updated": sum(item["action"] == "update" for item in plan)}
 
 
 @app.get("/api/knowledge")

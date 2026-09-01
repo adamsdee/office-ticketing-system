@@ -213,6 +213,43 @@ class ProductionApiTests(unittest.TestCase):
       self.assertEqual(result["closed_tickets"], 1)
       self.assertEqual(db.get(Ticket, "TK-ONE").status, "Closed")
 
+  def test_asset_bulk_import_previews_then_commits_atomically(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    rows = [{
+      "device": "Laptop", "brand_model": "Bulk Model", "serial_number": "BULK-001",
+      "status": "unassigned", "condition": "good",
+    }]
+    preview = self.client.post("/api/imports/assets", json={"rows": rows, "commit": False}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(preview.status_code, 200, preview.text)
+    self.assertEqual(preview.json()["created"], 1)
+    committed = self.client.post(
+      "/api/imports/assets", json={"rows": preview.json()["rows"], "commit": True}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(committed.status_code, 200, committed.text)
+    self.assertEqual(committed.json()["created"], 1)
+
+  def test_asset_bulk_import_rejects_duplicates_without_writes(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    row = {"device": "Laptop", "brand_model": "Bulk Model", "serial_number": "DUP-001", "status": "unassigned", "condition": "good"}
+    response = self.client.post("/api/imports/assets", json={"rows": [row, row], "commit": False}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 422)
+
+  def test_user_bulk_import_requires_password_for_new_account(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    row = {
+      "username": "bulkuser", "first_name": "Bulk", "last_name": "User", "email": "bulk@example.test",
+      "role": "user", "department": "Finance", "team": "Finance",
+    }
+    rejected = self.client.post("/api/imports/users", json={"rows": [row], "commit": False}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(rejected.status_code, 422)
+    row["temporary_password"] = "Temporary123!"
+    preview = self.client.post("/api/imports/users", json={"rows": [row], "commit": False}, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(preview.status_code, 200, preview.text)
+    committed = self.client.post(
+      "/api/imports/users", json={"rows": preview.json()["rows"], "commit": True}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(committed.status_code, 200, committed.text)
+
 
 if __name__ == "__main__":
   unittest.main()

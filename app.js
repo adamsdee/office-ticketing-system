@@ -1622,8 +1622,6 @@ function downloadAssetRegister() {
 
 async function importAssetRegister(event) {
   if (!canManage()) return notify("Only Super Admin and Admin can bulk upload assets.");
-  event.target.value = "";
-  return notify("Bulk asset import is temporarily disabled until transactional server validation is enabled.");
   const file = event.target.files?.[0];
   if (!file) return;
   let imported = [];
@@ -1646,24 +1644,24 @@ async function importAssetRegister(event) {
     event.target.value = "";
     return notify("No valid asset rows found. Use Excel to save the register as CSV or TSV, then upload it.");
   }
-  let created = 0;
-  let updated = 0;
-  imported.forEach((asset) => {
-    const existing = state.assets.find((item) => item.serialNumber.toLowerCase() === asset.serialNumber.toLowerCase());
-    if (existing) {
-      Object.assign(existing, { ...existing, ...asset, id: existing.id });
-      existing.history.push(assetHistoryItem(nowText(), asset.currentUser || "Bulk upload", "Updated by bulk upload"));
-      updated += 1;
-    } else {
-      state.assets.push({ ...asset, id: `AS-${nextNumericId(state.assets.map((item) => item.id))}` });
-      created += 1;
-    }
+  const rows = imported.map((asset) => {
+    const assigned = state.people.find((person) => fullName(person).toLowerCase() === asset.currentUser.toLowerCase());
+    return {
+      device: asset.device, brand_model: asset.brandModel, serial_number: asset.serialNumber,
+      operating_system: asset.os || "", status: ["assigned", "unassigned", "repair", "lost", "retired", "disposed"].includes(asset.status) ? asset.status : "unassigned",
+      condition: ["good", "fair", "faulty", "missing"].includes(asset.condition) ? asset.condition : "good",
+      remark: asset.remark || "", assigned_user_id: assigned?.id || null,
+      assigned_date: asset.assignedDate || null, returned_date: asset.returnedDate || null,
+    };
   });
-  logActivity(currentUser().id, "asset_bulk_upload", `Bulk uploaded ${created} new and ${updated} updated assets`);
-  saveState();
-  event.target.value = "";
-  renderCurrentView();
-  notify(`Bulk upload complete. ${created} added, ${updated} updated.`);
+  try {
+    const preview = await apiRequest("/api/imports/assets", { method: "POST", body: JSON.stringify({ rows, commit: false }) });
+    if (!confirm(`Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`)) return;
+    const result = await apiRequest("/api/imports/assets", { method: "POST", body: JSON.stringify({ rows: preview.rows, commit: true }) });
+    await hydrateFromBackend();
+    notify(`Bulk import complete. ${result.created} added, ${result.updated} updated.`);
+  } catch (error) { notify(error.message); }
+  finally { event.target.value = ""; }
 }
 
 function parseAssetUpload(text) {
@@ -2074,8 +2072,6 @@ async function saveUserProfile() {
 
 async function importPeopleRegister(event) {
   if (!canManage()) return notify("Only Super Admin and Admin can bulk upload users.");
-  event.target.value = "";
-  return notify("Bulk people import is temporarily disabled until transactional server validation is enabled.");
   const file = event.target.files?.[0];
   if (!file) return;
   let imported = [];
@@ -2098,25 +2094,19 @@ async function importPeopleRegister(event) {
     event.target.value = "";
     return notify("No valid user rows found. Include at least first name, last name, and username.");
   }
-  let created = 0;
-  let updated = 0;
-  imported.forEach((person) => {
-    const existing = state.people.find((item) => item.username === person.username);
-    if (existing) {
-      if (currentRole() === "admin" && existing.role === "super_admin") return;
-      Object.assign(existing, { ...existing, ...person, id: existing.id, active: existing.active !== false, archived: existing.archived === true });
-      updated += 1;
-    } else {
-      state.people.push({ id: `U-${String(nextNumericId(state.people.map((item) => item.id))).padStart(3, "0")}`, ...person, active: true, archived: false });
-      created += 1;
-    }
-  });
-  logActivity(currentUser().id, "users_bulk_upload", `Bulk uploaded ${created} new and ${updated} updated user profiles`);
-  saveState();
-  renderDemoUsers();
-  event.target.value = "";
-  renderCurrentView();
-  notify(`People bulk upload complete. ${created} created, ${updated} updated.`);
+  const rows = imported.map((person) => ({
+    username: person.username, first_name: person.firstName, last_name: person.lastName,
+    email: person.email, role: person.role, department: person.department, team: person.team,
+    lead_id: person.leadId || null, temporary_password: person.password || null,
+  }));
+  try {
+    const preview = await apiRequest("/api/imports/users", { method: "POST", body: JSON.stringify({ rows, commit: false }) });
+    if (!confirm(`Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`)) return;
+    const result = await apiRequest("/api/imports/users", { method: "POST", body: JSON.stringify({ rows: preview.rows, commit: true }) });
+    await hydrateFromBackend();
+    notify(`People import complete. ${result.created} created, ${result.updated} updated.`);
+  } catch (error) { notify(error.message); }
+  finally { event.target.value = ""; }
 }
 
 function parsePeopleUpload(text) {
@@ -2147,7 +2137,7 @@ function parsePeopleUploadRows(rows) {
       department: peopleRecordValue(record, ["department"]) || peopleRecordValue(record, ["team"]) || "General",
       role: roleKey,
       username,
-      password: peopleRecordValue(record, ["password"]) || "password123",
+      password: peopleRecordValue(record, ["password"]),
       team: peopleRecordValue(record, ["team"]) || state.lookups.team[0],
       leadId: lead?.id || "",
     };

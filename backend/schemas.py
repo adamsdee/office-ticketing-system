@@ -142,6 +142,33 @@ class SettingUpdate(BaseModel):
   value: dict
 
 
+class BulkAssetRow(AssetCreate):
+  expected_version: int = Field(default=0, ge=0)
+
+
+class BulkAssetRequest(BaseModel):
+  rows: list[BulkAssetRow] = Field(min_length=1, max_length=1000)
+  commit: bool = False
+
+
+class BulkUserRow(BaseModel):
+  username: str = Field(min_length=2, max_length=80)
+  first_name: str = Field(min_length=1, max_length=100)
+  last_name: str = Field(min_length=1, max_length=100)
+  email: str = Field(min_length=3, max_length=320)
+  role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
+  department: str = Field(default="", max_length=120)
+  team: str = Field(default="", max_length=120)
+  lead_id: str | None = Field(default=None, max_length=64)
+  temporary_password: str | None = Field(default=None, min_length=12, max_length=1024)
+  expected_version: int = Field(default=0, ge=0)
+
+
+class BulkUserRequest(BaseModel):
+  rows: list[BulkUserRow] = Field(min_length=1, max_length=1000)
+  commit: bool = False
+
+
 class HealthResponse(BaseModel):
   ok: bool
   database: str
