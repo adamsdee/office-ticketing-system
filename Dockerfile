@@ -1,9 +1,25 @@
-FROM python:3.12-slim
+FROM python:3.13-slim AS runtime
 
 WORKDIR /app
-COPY . /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    BUYBETTER_ENVIRONMENT=production \
+    BUYBETTER_HOST=0.0.0.0 \
+    BUYBETTER_PORT=8000
 
-ENV PORT=8000
+RUN addgroup --system buybetter && adduser --system --ingroup buybetter buybetter
+
+COPY requirements.txt /app/requirements.txt
+RUN python -m pip install --requirement /app/requirements.txt
+
+COPY . /app
+RUN mkdir -p /app/data && chown -R buybetter:buybetter /app
+
+USER buybetter
 EXPOSE 8000
 
-CMD ["python", "server.py"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"
+
+CMD ["python", "-m", "backend"]

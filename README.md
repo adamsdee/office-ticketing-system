@@ -1,93 +1,36 @@
 # BuyBetter Service Desk
 
-BuyBetter Service Desk is a standalone browser-based prototype for an internal helpdesk/service desk. It is separate from the existing AssetVault desktop project.
+BuyBetter Service Desk is an internal helpdesk application with role-scoped ticketing, asset and user management, knowledge articles, SLA tracking, notifications, audit history, and bulk imports.
 
-> Production conversion is in progress. The secure FastAPI backend lives in
-> `backend/`; see `docs/production-migration.md`. Do not expose the legacy
-> `server.py` service to an untrusted network.
+The secure FastAPI backend lives in `backend/`. The legacy `server.py` is retained only for migration reference and must not be deployed.
 
-## What is included
+## Local development
 
-- Role dashboards for Super Admin, Admin, Team Lead, and User
-- Login page for every user
-- Remember me and forgot password controls on the login page
-- Ticket creation with category, priority, impact, urgency, team, and channel
-- 24-hour treatment countdown on every ticket
-- Late flag for tickets not treated within 24 hours
-- Ticket list, search, filters, detail view, comments, assignment, and status updates
-- Downloadable, append-only ticket history
-- People and hierarchy view with Team Lead access limited to users under that Team Lead
-- Front-end user creation and profile editing
-- Admin can edit every user except Super Admin; Super Admin can edit all users
-- Activity logs scoped by role
-- Backend dashboard for Super Admin and Admin
-- Knowledge base view
-- Admin customization for ticket categories, priorities, statuses, channels, teams, impact, and urgency
-- BuyBetter logo and purple company theme
-- SQLite backend database for shared multi-user persistence
-- Real-time activity updates through automatic backend sync
-
-## Run
-
-### Recommended backend mode
-
-Python 3.13 or newer is recommended. No third-party packages are required for
-the current prototype backend.
-
-Run the backend server:
+Python 3.13 or newer is recommended:
 
 ```powershell
 cd "C:\Users\Buybetter Admin\Projects\office-ticketing-system"
-python server.py
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+.venv\Scripts\alembic.exe upgrade head
+.venv\Scripts\python.exe -m backend
 ```
 
-Then open:
+Open `http://127.0.0.1:8000`. Development uses `data/buybetter_production.db` by default. Settings use the `BUYBETTER_` prefix and load from the environment or a local `.env` file.
 
-```text
-http://127.0.0.1:8000
-```
-
-The backend creates this SQLite database automatically:
-
-```text
-data/buybetter_service_desk.db
-```
-
-Copy `.env.example` values into your deployment configuration as needed. The
-current standard-library server reads environment variables from the process;
-it does not load `.env` files automatically.
-
-### Tests
-
-Run the backend regression tests with:
+Run the regression suite with:
 
 ```powershell
-python -m unittest discover -s tests -v
+.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-### Static fallback
+## Security and accounts
 
-You can still open `index.html` directly in a browser for offline testing, but shared database sync requires the backend server.
+Passwords use Argon2 hashes. Authentication uses server-side sessions, HttpOnly cookies, CSRF validation, login throttling, role-scoped APIs, audit records, and forced password replacement for imported users. Credentials and `.env` files are intentionally excluded from the repository.
 
-## Accounts
+## Production deployment
 
-Production accounts are managed by authorized administrators. Passwords and
-demo credentials are intentionally not stored in the repository. Accounts
-imported from the prototype must replace their password at first sign-in.
+Production uses PostgreSQL and must run `alembic upgrade head` before starting the service. The repository includes a non-root `Dockerfile`, PostgreSQL `compose.yml`, health probes, protected Prometheus metrics, CI, and backup verification helpers.
 
-## Next production steps
-
-- Add authentication and password policies
-- Add email/Teams notifications
-- Add file attachments and approval workflows
-- Add HTTPS/reverse proxy and production user-password hashing
-
-## Deployment
-
-The app is deployment-ready as a single Python service:
-
-- `server.py` serves the frontend and API.
-- `Dockerfile` is included for container hosting.
-- `Procfile` is included for platforms that use `web: python server.py`.
-- Set `PORT` if your hosting provider gives a port.
-- Set `BUYBETTER_DATA_DIR` to control where the SQLite database is stored.
+Follow [`docs/operations.md`](docs/operations.md) for deployment, monitoring, backup, recovery, and rollback. HTTPS, secrets storage, off-host backups, alerting, and restore drills are responsibilities of the selected hosting platform.

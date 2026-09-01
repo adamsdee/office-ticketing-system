@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
   smtp_from_email: str | None = None
   smtp_from_name: str = "BuyBetter Service Desk"
   smtp_use_tls: bool = True
+  metrics_token: str | None = None
   allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
   max_request_bytes: int = 5 * 1024 * 1024
   bootstrap_admin_username: str | None = None
@@ -35,6 +37,23 @@ class Settings(BaseSettings):
   @property
   def is_production(self) -> bool:
     return self.environment.lower() == "production"
+
+  @model_validator(mode="after")
+  def validate_production_settings(self):
+    if not self.is_production:
+      return self
+    problems = []
+    if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):
+      problems.append("BUYBETTER_DATABASE_URL must use PostgreSQL")
+    if not self.secure_cookies:
+      problems.append("BUYBETTER_SECURE_COOKIES must be true")
+    if not self.metrics_token or len(self.metrics_token) < 32:
+      problems.append("BUYBETTER_METRICS_TOKEN must contain at least 32 characters")
+    if not self.allowed_hosts or any(host in {"localhost", "127.0.0.1", "testserver", "*"} for host in self.allowed_hosts):
+      problems.append("BUYBETTER_ALLOWED_HOSTS must contain only explicit production hostnames")
+    if problems:
+      raise ValueError("Invalid production configuration: " + "; ".join(problems))
+    return self
 
 
 @lru_cache

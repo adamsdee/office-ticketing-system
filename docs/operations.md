@@ -1,0 +1,42 @@
+# Production operations
+
+## Deployment contract
+
+Run the service behind an HTTPS reverse proxy or managed load balancer. Use PostgreSQL, persistent database storage, a private database network, and a runtime that restarts failed containers. Never deploy `server.py` or SQLite for a multi-instance production service.
+
+Required production settings include `BUYBETTER_ENVIRONMENT=production`, a PostgreSQL `BUYBETTER_DATABASE_URL`, JSON-formatted `BUYBETTER_ALLOWED_HOSTS`, the public HTTPS base URL, secure cookies, a random metrics token, and the SMTP settings documented in `.env.example`. Keep secrets in the deployment platform's secret store and never commit `.env`.
+
+## Release procedure
+
+1. Back up the database and confirm the backup completed.
+2. Build an immutable image from the release commit.
+3. Run `alembic upgrade head` as a one-off release task.
+4. Start the image with `python -m backend`.
+5. Confirm `/api/health/live` and `/api/health/ready` return HTTP 200.
+6. Perform login, ticket creation, assignment, and resolution smoke tests.
+7. Watch error rate, latency, late tickets, and pending email count.
+
+The Compose file is a production-like reference. Put a TLS proxy in front of it before internet exposure; its application port binds to localhost.
+
+## Monitoring and scheduled jobs
+
+Liveness checks process availability. Readiness checks database connectivity. `/api/metrics` uses Prometheus text format and returns 404 unless the exact `Authorization: Bearer <BUYBETTER_METRICS_TOKEN>` header is supplied. Restrict it at the network layer too.
+
+Run `python -m scripts.process_sla` and `python -m scripts.send_email_outbox` from a single scheduled worker. Alert on repeated job failures, readiness failure, an increasing pending outbox, and database capacity.
+
+## Backup and recovery
+
+Use encrypted automatic PostgreSQL backups with point-in-time recovery. Keep copies in a separate account or region, define retention with the business, and test a restore at least quarterly. A recovery test is complete only after the restored app passes login and ticket-history checks.
+
+For a single-node SQLite development installation only:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.backup_database --output-dir backups
+.venv\Scripts\python.exe -m scripts.verify_backup backups\buybetter-TIMESTAMP.sqlite3
+```
+
+Never restore over a running database. Stop the app, retain the current database, restore into a new target, verify it, then switch the connection setting. PostgreSQL restores should target a new database first.
+
+## Rollback
+
+Prefer rolling back the application image while leaving a forward-compatible schema in place. Alembic downgrades can delete data and require an explicit reviewed recovery plan. For an incompatible migration, restore the pre-release backup into a new database and point the prior image to it.

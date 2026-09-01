@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
-from backend.main import app
+from backend.main import app, settings
 from backend.models import EmailOutbox, Notification, PasswordResetToken, Ticket, User, utcnow
 from backend.security import password_hasher
 from backend.sla import process_sla
@@ -61,6 +61,7 @@ class ProductionApiTests(unittest.TestCase):
       ])
 
   def tearDown(self):
+    settings.metrics_token = None
     self.client.close()
     app.dependency_overrides.clear()
     self.engine.dispose()
@@ -73,6 +74,15 @@ class ProductionApiTests(unittest.TestCase):
 
   def test_protected_endpoint_requires_authentication(self):
     self.assertEqual(self.client.get("/api/tickets").status_code, 401)
+
+  def test_health_probes_and_protected_metrics(self):
+    self.assertEqual(self.client.get("/api/health/live").status_code, 200)
+    self.assertEqual(self.client.get("/api/health/ready").status_code, 200)
+    self.assertEqual(self.client.get("/api/metrics").status_code, 404)
+    settings.metrics_token = "test-metrics-token"
+    response = self.client.get("/api/metrics", headers={"Authorization": "Bearer test-metrics-token"})
+    self.assertEqual(response.status_code, 200, response.text)
+    self.assertIn("buybetter_tickets_open 2", response.text)
 
   def test_login_cookie_is_http_only(self):
     response = self.client.post("/api/auth/login", json={"username": "userone", "password": "SecureUser123!"})

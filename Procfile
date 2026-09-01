@@ -1,1 +1,2 @@
-web: python server.py
+release: alembic upgrade head
+web: python -m backend

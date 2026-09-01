@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from secrets import compare_digest
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
@@ -35,7 +36,8 @@ ALLOWED_TRANSITIONS = {
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-  Base.metadata.create_all(engine)
+  if not settings.is_production:
+    Base.metadata.create_all(engine)
   yield
 
 
@@ -71,6 +73,33 @@ async def production_guards(request: Request, call_next):
 def health(db: Session = Depends(get_db)):
   db.scalar(select(func.count(User.id)))
   return {"ok": True, "database": "ready", "timestamp": datetime.now(UTC)}
+
+
+@app.get("/api/health/live")
+def liveness():
+  return {"ok": True}
+
+
+@app.get("/api/health/ready")
+def readiness(db: Session = Depends(get_db)):
+  db.scalar(select(func.count(User.id)))
+  return {"ok": True, "database": "ready"}
+
+
+@app.get("/api/metrics", include_in_schema=False)
+def metrics(request: Request, db: Session = Depends(get_db)):
+  expected = settings.metrics_token
+  supplied = request.headers.get("Authorization", "").removeprefix("Bearer ")
+  if not expected or not supplied or not compare_digest(supplied, expected):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+  now = utcnow()
+  values = {
+    "buybetter_users_active": db.scalar(select(func.count(User.id)).where(User.active.is_(True), User.archived.is_(False))) or 0,
+    "buybetter_tickets_open": db.scalar(select(func.count(Ticket.id)).where(Ticket.status.not_in(["Resolved", "Closed"]))) or 0,
+    "buybetter_tickets_late": db.scalar(select(func.count(Ticket.id)).where(Ticket.status.not_in(["Resolved", "Closed"]), Ticket.due_at < now, Ticket.timer_paused_at.is_(None))) or 0,
+    "buybetter_email_outbox_pending": db.scalar(select(func.count(EmailOutbox.id)).where(EmailOutbox.sent_at.is_(None))) or 0,
+  }
+  return Response("\n".join(f"{key} {value}" for key, value in values.items()) + "\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post("/api/auth/login", response_model=LoginResponse)

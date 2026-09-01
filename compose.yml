@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: buybetter
+      POSTGRES_USER: buybetter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buybetter -d buybetter"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BUYBETTER_ENVIRONMENT: production
+      BUYBETTER_DATABASE_URL: postgresql+psycopg://buybetter:${POSTGRES_PASSWORD}@db:5432/buybetter
+      BUYBETTER_ALLOWED_HOSTS: ${BUYBETTER_ALLOWED_HOSTS:?set BUYBETTER_ALLOWED_HOSTS}
+      BUYBETTER_SECURE_COOKIES: "true"
+      BUYBETTER_METRICS_TOKEN: ${BUYBETTER_METRICS_TOKEN:?set BUYBETTER_METRICS_TOKEN}
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["sh", "-c", "alembic upgrade head && python -m backend"]
+
+volumes:
+  postgres_data:
