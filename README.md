@@ -2,6 +2,10 @@
 
 BuyBetter Service Desk is a standalone browser-based prototype for an internal helpdesk/service desk. It is separate from the existing AssetVault desktop project.
 
+> Production conversion is in progress. The secure FastAPI backend lives in
+> `backend/`; see `docs/production-migration.md`. Do not expose the legacy
+> `server.py` service to an untrusted network.
+
 ## What is included
 
 - Role dashboards for Super Admin, Admin, Team Lead, and User

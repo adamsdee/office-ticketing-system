@@ -1,2 +1,7 @@
-# No third-party Python packages are required.
-# The backend uses Python's standard library and SQLite.
+alembic>=1.16,<2
+fastapi>=0.116,<1
+pwdlib[argon2]>=0.2,<1
+pydantic-settings>=2.10,<3
+python-multipart>=0.0.20,<1
+sqlalchemy>=2.0.40,<3
+uvicorn[standard]>=0.35,<1

@@ -1,0 +1,44 @@
+# Production migration
+
+The production backend is being developed in `backend/` alongside the legacy
+server. It writes to `data/buybetter_production.db` by default and does not alter
+`data/buybetter_service_desk.db`.
+
+## Local setup
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python scripts\migrate_legacy_state.py
+.\.venv\Scripts\python -m backend
+```
+
+The legacy migration refuses to run if the normalized database already contains
+users. All imported passwords are converted to Argon2 hashes and every imported
+account is marked for a mandatory password change.
+
+## Implemented controls
+
+- Server-side opaque sessions stored as hashes
+- HTTP-only, SameSite session cookies
+- Double-submit CSRF protection tied to the server session
+- Argon2 password hashing and password-strength validation
+- Login throttling by username and IP address
+- Role-scoped queries and backend authorization
+- Optimistic version checks for ticket updates
+- Validated ticket status transitions
+- Relational records for users, sessions, tickets, comments, history, assets,
+  knowledge, lookups, settings, notifications, and audit events
+- Immutable audit-event API
+- Request limits, trusted-host validation, and security headers
+
+## Cutover gates
+
+The production backend must not replace the legacy entry point until:
+
+1. The browser UI uses `/api/auth/*` and record-level endpoints exclusively.
+2. User, asset, lookup, article, and notification mutations have dedicated APIs.
+3. The migration reconciliation report shows matching source and target counts.
+4. End-to-end tests pass for all four roles.
+5. PostgreSQL, HTTPS, backups, monitoring, email delivery, and scheduled SLA jobs
+   are configured in staging.

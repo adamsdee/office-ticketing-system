@@ -1,0 +1,124 @@
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.database import Base, get_db
+from backend.main import app
+from backend.models import Ticket, User, utcnow
+from backend.security import password_hasher
+
+
+class ProductionApiTests(unittest.TestCase):
+  def setUp(self):
+    self.temp_dir = tempfile.TemporaryDirectory()
+    database_path = Path(self.temp_dir.name) / "api.db"
+    self.engine = create_engine(f"sqlite:///{database_path.as_posix()}", connect_args={"check_same_thread": False})
+    self.session_factory = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
+    Base.metadata.create_all(self.engine)
+
+    def override_db():
+      with self.session_factory() as session:
+        yield session
+
+    app.dependency_overrides[get_db] = override_db
+    self.client = TestClient(app)
+    with self.session_factory.begin() as db:
+      db.add_all([
+        User(
+          id="U-ADMIN", username="admin", password_hash=password_hasher.hash("SecureAdmin123!"),
+          first_name="Admin", last_name="User", email="admin@example.test", role="admin",
+          department="IT", team="IT Support",
+        ),
+        User(
+          id="U-ONE", username="userone", password_hash=password_hasher.hash("SecureUser123!"),
+          first_name="User", last_name="One", email="one@example.test", role="user",
+          department="Finance", team="Finance",
+        ),
+        User(
+          id="U-TWO", username="usertwo", password_hash=password_hasher.hash("SecureUser456!"),
+          first_name="User", last_name="Two", email="two@example.test", role="user",
+          department="Operations", team="Operations",
+        ),
+      ])
+      now = utcnow()
+      db.add_all([
+        Ticket(
+          id="TK-ONE", title="Own ticket", description="Visible", requester_id="U-ONE",
+          category="General", priority="Medium", impact="Medium", urgency="Medium",
+          channel="Portal", team="Finance", status="Open", due_at=now + timedelta(hours=24),
+        ),
+        Ticket(
+          id="TK-TWO", title="Other ticket", description="Hidden", requester_id="U-TWO",
+          category="General", priority="Medium", impact="Medium", urgency="Medium",
+          channel="Portal", team="Operations", status="Open", due_at=now + timedelta(hours=24),
+        ),
+      ])
+
+  def tearDown(self):
+    self.client.close()
+    app.dependency_overrides.clear()
+    self.engine.dispose()
+    self.temp_dir.cleanup()
+
+  def login(self, username="userone", password="SecureUser123!"):
+    response = self.client.post("/api/auth/login", json={"username": username, "password": password})
+    self.assertEqual(response.status_code, 200, response.text)
+    return response.json()["csrf_token"]
+
+  def test_protected_endpoint_requires_authentication(self):
+    self.assertEqual(self.client.get("/api/tickets").status_code, 401)
+
+  def test_login_cookie_is_http_only(self):
+    response = self.client.post("/api/auth/login", json={"username": "userone", "password": "SecureUser123!"})
+    self.assertEqual(response.status_code, 200)
+    self.assertIn("HttpOnly", response.headers["set-cookie"])
+    self.assertIn("SameSite=strict", response.headers["set-cookie"])
+
+  def test_user_only_sees_own_ticket(self):
+    self.login()
+    response = self.client.get("/api/tickets")
+    self.assertEqual(response.status_code, 200)
+    self.assertEqual([ticket["id"] for ticket in response.json()], ["TK-ONE"])
+
+  def test_mutation_requires_csrf(self):
+    csrf = self.login()
+    payload = {
+      "title": "A new request", "description": "Please investigate this issue", "category": "General",
+      "priority": "Medium", "impact": "Medium", "urgency": "Medium", "channel": "Portal", "team": "Finance",
+    }
+    self.assertEqual(self.client.post("/api/tickets", json=payload).status_code, 403)
+    response = self.client.post("/api/tickets", json=payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 201, response.text)
+
+  def test_user_cannot_update_ticket(self):
+    csrf = self.login()
+    response = self.client.patch(
+      "/api/tickets/TK-ONE", json={"version": 1, "status": "In Progress"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 403)
+
+  def test_legacy_state_api_is_not_available(self):
+    self.login()
+    self.assertEqual(self.client.get("/api/state").status_code, 404)
+
+  def test_imported_user_must_change_password_before_access(self):
+    with self.session_factory.begin() as db:
+      db.get(User, "U-ONE").must_change_password = True
+    csrf = self.login()
+    self.assertEqual(self.client.get("/api/tickets").status_code, 403)
+    response = self.client.post(
+      "/api/auth/change-password",
+      json={"current_password": "SecureUser123!", "new_password": "Replacement123!"},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 204, response.text)
+    self.assertEqual(self.client.get("/api/tickets").status_code, 200)
+
+
+if __name__ == "__main__":
+  unittest.main()
