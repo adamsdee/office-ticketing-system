@@ -140,12 +140,17 @@ class ArticleUpdate(ArticleCreate):
 
 
 class LookupCreate(BaseModel):
-  kind: str = Field(pattern="^(category|priority|impact|urgency|channel|status|team|department)$")
+  kind: str = Field(pattern="^[a-z][a-z0-9_]{0,79}$")
   value: str = Field(min_length=1, max_length=160)
 
 
 class LookupUpdate(BaseModel):
   value: str = Field(min_length=1, max_length=160)
+
+
+class LookupListCreate(BaseModel):
+  name: str = Field(min_length=1, max_length=80)
+  initial_value: str | None = Field(default=None, max_length=160)
 
 
 class SettingUpdate(BaseModel):

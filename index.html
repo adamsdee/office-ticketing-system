@@ -438,11 +438,13 @@
     <dialog id="lookupDialog" aria-labelledby="lookupDialogTitle">
       <form method="dialog" class="dialog-card small-dialog">
         <div class="dialog-heading">
-          <h2 id="lookupDialogTitle">Add Custom Option</h2>
+          <h2 id="lookupDialogTitle">Add Option</h2>
           <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
         </div>
-        <label>Option type<select id="lookupKind"></select></label>
-        <label>Value<input id="lookupValue" /></label>
+        <label id="lookupActionLabel">What would you like to add?<select id="lookupAction"><option value="value">Value to an existing list</option><option value="list">A new list</option></select></label>
+        <label id="lookupKindLabel">List<select id="lookupKind"></select></label>
+        <label id="lookupListNameLabel" class="is-hidden">New list name<input id="lookupListName" /></label>
+        <label>Value <span id="lookupValueHint" class="meta"></span><input id="lookupValue" /></label>
         <div class="dialog-actions">
           <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
           <button id="saveLookup" class="primary-action" type="button">Save</button>

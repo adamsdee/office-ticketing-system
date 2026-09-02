@@ -71,12 +71,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertNotIn('notify("A temporary password', self.javascript)
 
   def test_dropdown_options_have_add_rename_and_delete_controls(self):
-    self.assertIn('data-edit-lookup=', self.javascript)
-    self.assertIn('data-delete-lookup=', self.javascript)
+    self.assertIn('data-add-lookup-value=', self.javascript)
+    self.assertIn('data-rename-lookup-value=', self.javascript)
+    self.assertIn('data-delete-lookup-value=', self.javascript)
+    self.assertIn('data-delete-lookup-list=', self.javascript)
     self.assertIn('method: editingLookupId ? "PATCH" : "POST"', self.javascript)
     self.assertIn('method: "DELETE"', self.javascript)
-    self.assertIn('kind !== "status"', self.javascript)
     self.assertIn("Workflow controlled", self.javascript)
+    self.assertIn('value="list">A new list', self.html)
+    self.assertIn('await apiRequest("/api/lookup-lists"', self.javascript)
 
   def test_asset_menu_exposes_edit_archive_and_delete_without_clipping(self):
     self.assertIn('data-asset-action="edit"', self.javascript)

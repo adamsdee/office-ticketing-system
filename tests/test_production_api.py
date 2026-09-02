@@ -270,6 +270,30 @@ class ProductionApiTests(unittest.TestCase):
     deleted = self.client.delete(f"/api/lookups/{lookup_id}", headers={"X-CSRF-Token": csrf})
     self.assertEqual(deleted.status_code, 422, deleted.text)
 
+  def test_custom_lookup_list_can_manage_values_and_be_deleted(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    created = self.client.post(
+      "/api/lookup-lists", json={"name": "Office Location", "initial_value": "Lagos"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(created.status_code, 201, created.text)
+    kind = created.json()["kind"]
+    added = self.client.post(
+      "/api/lookups", json={"kind": kind, "value": "Abuja"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(added.status_code, 201, added.text)
+    bootstrap = self.client.get("/api/bootstrap")
+    self.assertIn({"kind": kind, "label": "Office Location"}, bootstrap.json()["lookupLists"])
+    self.assertEqual(set(bootstrap.json()["lookups"][kind]), {"Lagos", "Abuja"})
+    removed = self.client.delete(f"/api/lookup-lists/{kind}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(removed.status_code, 204, removed.text)
+    after = self.client.get("/api/bootstrap").json()
+    self.assertNotIn(kind, after["lookups"])
+
+  def test_builtin_lookup_list_cannot_be_deleted(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.delete("/api/lookup-lists/category", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 422, response.text)
+
   def test_user_cannot_update_ticket(self):
     csrf = self.login()
     response = self.client.patch(

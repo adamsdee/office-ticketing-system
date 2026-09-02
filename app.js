@@ -293,6 +293,7 @@ let attachmentsEnabled = false;
 let syncCursor = "";
 let syncInFlight = false;
 let lookupOptions = {};
+let lookupLists = [];
 let editingLookupId = null;
 let openAssetMenuId = null;
 
@@ -665,6 +666,7 @@ function applyIncrementalSync(payload) {
   if (!hasRenderableChanges) return;
   applyingRemoteState = true;
   if (payload.lookupOptions !== null && payload.lookupOptions !== undefined) lookupOptions = payload.lookupOptions;
+  if (settingsUpdate.lookupLists) lookupLists = settingsUpdate.lookupLists;
   state = normalizeState({
     ...state,
     people: mergeRecords(state.people, payload.people),
@@ -695,6 +697,7 @@ function applyBootstrap(payload) {
   applyingRemoteState = true;
   attachmentsEnabled = payload.capabilities?.attachments === true;
   lookupOptions = payload.lookupOptions || {};
+  lookupLists = payload.lookupLists || [];
   syncCursor = payload.serverTime || new Date().toISOString();
   state = {
     ...normalizeState({
@@ -756,8 +759,9 @@ function bindEvents() {
   byId("assetUploadInput").addEventListener("change", importAssetRegister);
   byId("downloadAssets").addEventListener("click", downloadAssetRegister);
   byId("customizeAssetCounters").addEventListener("click", customizeAssetCounters);
-  byId("addLookup").addEventListener("click", openLookupDialog);
+  byId("addLookup").addEventListener("click", () => openLookupDialog());
   byId("saveLookup").addEventListener("click", saveLookup);
+  byId("lookupAction").addEventListener("change", updateLookupDialogFields);
   byId("addUser").addEventListener("click", openCreateUserDialog);
   byId("saveUser").addEventListener("click", saveUserProfile);
   byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility);
@@ -2627,20 +2631,26 @@ function escapeAttribute(value) {
 }
 
 function renderSettings() {
-  byId("lookupList").innerHTML = Object.entries(state.lookups)
-    .map(([kind, values]) => {
-      const options = lookupOptions[kind] || values.map((value) => ({ id: "", value, locked: kind === "status" }));
-      return `<div class="lookup-row lookup-manager-row">
-        <div class="lookup-heading"><strong>${escapeHtml(titleCase(kind))}</strong>${kind === "status" ? '<span class="status-pill">Workflow controlled</span>' : ""}</div>
-        <div class="lookup-option-list">${options.map((option) => `<span class="lookup-option">
-          <span>${escapeHtml(option.value)}</span>
-          ${option.id && !option.locked ? `<button class="text-action" type="button" data-edit-lookup="${escapeAttribute(option.id)}" data-tooltip="Rename this dropdown option.">Rename</button><button class="text-action danger-text" type="button" data-delete-lookup="${escapeAttribute(option.id)}" data-tooltip="Delete this unused dropdown option.">Delete</button>` : ""}
-        </span>`).join("")}</div>
-      </div>`;
-    })
-    .join("");
-  byId("lookupList").querySelectorAll("[data-edit-lookup]").forEach((button) => button.addEventListener("click", () => openLookupDialog(button.dataset.editLookup)));
-  byId("lookupList").querySelectorAll("[data-delete-lookup]").forEach((button) => button.addEventListener("click", () => deleteLookup(button.dataset.deleteLookup)));
+  const builtInOrder = ["category", "channel", "department", "impact", "priority", "status", "team", "urgency"];
+  const builtInLists = builtInOrder.map((kind) => ({ kind, label: titleCase(kind), protected: true }));
+  const lists = [...builtInLists, ...lookupLists.map((item) => ({ ...item, protected: false }))];
+  byId("lookupList").innerHTML = lists.map((list) => {
+    const options = lookupOptions[list.kind] || (state.lookups[list.kind] || []).map((value) => ({ id: "", value, locked: list.kind === "status" }));
+    const workflowControlled = list.kind === "status";
+    return `<div class="lookup-row lookup-manager-row">
+      <div class="lookup-heading"><strong>${escapeHtml(list.label)}</strong><div>${workflowControlled ? '<span class="status-pill">Workflow controlled</span>' : ""}${!list.protected ? `<button class="text-action danger-text" type="button" data-delete-lookup-list="${escapeAttribute(list.kind)}">Delete List</button>` : ""}</div></div>
+      <div class="lookup-control-row">
+        <select data-lookup-select="${escapeAttribute(list.kind)}" aria-label="${escapeAttribute(list.label)} values">${options.length ? options.map((option) => `<option value="${escapeAttribute(option.id)}">${escapeHtml(option.value)}</option>`).join("") : '<option value="">No values yet</option>'}</select>
+        <button class="secondary-action" type="button" data-add-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled ? "disabled" : ""}>Add Value</button>
+        <button class="quiet-action" type="button" data-rename-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled || !options.some((option) => option.id) ? "disabled" : ""}>Rename Selected</button>
+        <button class="quiet-action danger-text" type="button" data-delete-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled || !options.some((option) => option.id) ? "disabled" : ""}>Delete Selected</button>
+      </div>
+    </div>`;
+  }).join("");
+  byId("lookupList").querySelectorAll("[data-add-lookup-value]").forEach((button) => button.addEventListener("click", () => openLookupDialog(null, button.dataset.addLookupValue)));
+  byId("lookupList").querySelectorAll("[data-rename-lookup-value]").forEach((button) => button.addEventListener("click", () => openLookupDialog(selectedLookupId(button.dataset.renameLookupValue))));
+  byId("lookupList").querySelectorAll("[data-delete-lookup-value]").forEach((button) => button.addEventListener("click", () => deleteLookup(selectedLookupId(button.dataset.deleteLookupValue))));
+  byId("lookupList").querySelectorAll("[data-delete-lookup-list]").forEach((button) => button.addEventListener("click", () => deleteLookupList(button.dataset.deleteLookupList)));
   byId("roleMatrix").innerHTML = Object.entries(roles)
     .map(([key, role]) => `<div class="role-row"><div><strong>${role.label}</strong><ul>${role.permissions.map((item) => `<li>${item}</li>`).join("")}</ul></div><span class="status-pill">${role.views.length} modules</span></div>`)
     .join("");
@@ -2970,7 +2980,11 @@ function lookupOptionById(lookupId) {
   return null;
 }
 
-function openLookupDialog(lookupId = null) {
+function selectedLookupId(kind) {
+  return byId("lookupList").querySelector(`[data-lookup-select="${CSS.escape(kind)}"]`)?.value || "";
+}
+
+function openLookupDialog(lookupId = null, presetKind = "") {
   if (!canManage()) return notify("Only Super Admin and Admin can customize settings.");
   const dialog = byId("lookupDialog");
   const option = lookupId ? lookupOptionById(lookupId) : null;
@@ -2979,25 +2993,49 @@ function openLookupDialog(lookupId = null) {
   if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("lookupDialog", context);
   clearDialogDraft(dialog);
   editingLookupId = option?.id || null;
-  byId("lookupDialogTitle").textContent = option ? `Rename ${titleCase(option.kind)} Option` : "Add Custom Option";
-  populateSelect("lookupKind", Object.keys(state.lookups).filter((kind) => kind !== "status"));
-  byId("lookupKind").value = option?.kind || Object.keys(state.lookups).find((kind) => kind !== "status") || "category";
+  byId("lookupDialogTitle").textContent = option ? `Rename ${titleCase(option.kind)} Value` : "Add Option";
+  const kinds = [...Object.keys(defaultState.lookups), ...lookupLists.map((item) => item.kind)].filter((kind) => kind !== "status");
+  byId("lookupKind").innerHTML = kinds.map((kind) => {
+    const custom = lookupLists.find((item) => item.kind === kind);
+    return `<option value="${escapeAttribute(kind)}">${escapeHtml(custom?.label || titleCase(kind))}</option>`;
+  }).join("");
+  byId("lookupKind").value = option?.kind || presetKind || kinds[0] || "category";
   byId("lookupKind").disabled = Boolean(option);
+  byId("lookupAction").value = "value";
+  byId("lookupAction").disabled = Boolean(option) || Boolean(presetKind);
+  byId("lookupActionLabel").classList.toggle("is-hidden", Boolean(option) || Boolean(presetKind));
+  byId("lookupListName").value = "";
   byId("lookupValue").value = option?.value || "";
+  updateLookupDialogFields();
   showDialog("lookupDialog", context);
+}
+
+function updateLookupDialogFields() {
+  const creatingList = !editingLookupId && byId("lookupAction").value === "list";
+  byId("lookupKindLabel").classList.toggle("is-hidden", creatingList);
+  byId("lookupListNameLabel").classList.toggle("is-hidden", !creatingList);
+  byId("lookupValueHint").textContent = creatingList ? "(optional first value)" : "";
 }
 
 async function saveLookup() {
   const kind = byId("lookupKind").value;
   const value = byId("lookupValue").value.trim();
-  if (!value) return notify("Enter a value first.");
+  const creatingList = !editingLookupId && byId("lookupAction").value === "list";
+  const listName = byId("lookupListName").value.trim();
+  if (creatingList && !listName) return notify("Enter a name for the new list.");
+  if (!creatingList && !value) return notify("Enter a value first.");
   try {
-    await apiRequest(editingLookupId ? `/api/lookups/${encodeURIComponent(editingLookupId)}` : "/api/lookups", {
-      method: editingLookupId ? "PATCH" : "POST",
-      body: JSON.stringify(editingLookupId ? { value } : { kind, value }),
-    });
+    if (creatingList) {
+      await apiRequest("/api/lookup-lists", { method: "POST", body: JSON.stringify({ name: listName, initial_value: value || null }) });
+    } else {
+      await apiRequest(editingLookupId ? `/api/lookups/${encodeURIComponent(editingLookupId)}` : "/api/lookups", {
+        method: editingLookupId ? "PATCH" : "POST",
+        body: JSON.stringify(editingLookupId ? { value } : { kind, value }),
+      });
+    }
     editingLookupId = null;
     byId("lookupKind").disabled = false;
+    byId("lookupAction").disabled = false;
     clearDialogDraft(byId("lookupDialog"));
     byId("lookupDialog").close();
     await hydrateFromBackend();
@@ -3005,11 +3043,22 @@ async function saveLookup() {
 }
 
 async function deleteLookup(lookupId) {
+  if (!lookupId) return notify("Select a value first.");
   const option = lookupOptionById(lookupId);
   if (!option) return notify("That dropdown option is no longer available.");
   if (!confirm(`Delete the ${option.kind} option “${option.value}”? This is allowed only when no records use it.`)) return;
   try {
     await apiRequest(`/api/lookups/${encodeURIComponent(lookupId)}`, { method: "DELETE" });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
+}
+
+async function deleteLookupList(kind) {
+  const list = lookupLists.find((item) => item.kind === kind);
+  if (!list) return notify("That custom list is no longer available.");
+  if (!confirm(`Delete the entire “${list.label}” list and all of its values?`)) return;
+  try {
+    await apiRequest(`/api/lookup-lists/${encodeURIComponent(kind)}`, { method: "DELETE" });
     await hydrateFromBackend();
   } catch (error) { notify(error.message); }
 }

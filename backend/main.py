@@ -5,6 +5,7 @@ from secrets import compare_digest
 from time import perf_counter
 from uuid import uuid4
 import logging
+import re
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -22,7 +23,7 @@ from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
 from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketAttachment, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
-from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, LookupUpdate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
+from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, LookupListCreate, LookupUpdate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 from .sla import ensure_notification, queue_email
 from .logging_config import configure_logging
@@ -47,6 +48,17 @@ DEFAULT_LOOKUPS = {
   "team": {"IT Support", "Infrastructure", "Applications", "Facilities", "HR Services", "Finance", "Operations"},
   "department": {"Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"},
 }
+BUILTIN_LOOKUP_KINDS = frozenset(DEFAULT_LOOKUPS)
+
+
+def custom_lookup_lists(db: Session) -> list[dict[str, str]]:
+  setting = db.get(AppSetting, "customLookupLists")
+  lists = setting.value.get("lists", []) if setting and isinstance(setting.value, dict) else []
+  return [item for item in lists if isinstance(item, dict) and item.get("kind") and item.get("label")]
+
+
+def lookup_kind_exists(db: Session, kind: str) -> bool:
+  return kind in BUILTIN_LOOKUP_KINDS or any(item["kind"] == kind for item in custom_lookup_lists(db))
 
 
 def validate_lookup_value(db: Session, kind: str, value: str) -> str:
@@ -67,6 +79,9 @@ def lookup_payload(db: Session) -> tuple[dict[str, list[str]], dict[str, list[di
   for row in rows:
     values.setdefault(row.kind, []).append(row.value)
     options.setdefault(row.kind, []).append({"id": row.id, "value": row.value, "locked": row.kind == "status"})
+  for item in custom_lookup_lists(db):
+    values.setdefault(item["kind"], [])
+    options.setdefault(item["kind"], [])
   return values, options
 
 
@@ -425,6 +440,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
+    "lookupLists": custom_lookup_lists(db) if user.role in MANAGER_ROLES else [],
     "capabilities": {"attachments": settings.attachments_enabled},
     "serverTime": server_time.isoformat(),
   }
@@ -457,6 +473,7 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
       "notificationSettings": rows.get("notificationSettings", {}),
       "timeSettings": rows.get("timeSettings", {}),
       "assetCounterConfig": rows.get("assetCounterConfig", {}).get("values", []),
+      "lookupLists": custom_lookup_lists(db),
     }
   return {
     "serverTime": server_time.isoformat(),
@@ -1081,9 +1098,57 @@ def list_lookups(_user: User = Depends(get_active_user), db: Session = Depends(g
   return result
 
 
+@app.post("/api/lookup-lists", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+def create_lookup_list(payload: LookupListCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  label = " ".join(payload.name.split())
+  existing_lists = custom_lookup_lists(db)
+  if label.casefold() in {kind.casefold() for kind in BUILTIN_LOOKUP_KINDS} or any(item["label"].casefold() == label.casefold() for item in existing_lists):
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A list with that name already exists")
+  base_kind = re.sub(r"[^a-z0-9]+", "_", label.casefold()).strip("_") or "list"
+  kind = f"custom_{base_kind}"[:80]
+  suffix = 2
+  used_kinds = BUILTIN_LOOKUP_KINDS | {item["kind"] for item in existing_lists}
+  while kind in used_kinds:
+    suffix_text = f"_{suffix}"
+    kind = f"custom_{base_kind}"[:80 - len(suffix_text)] + suffix_text
+    suffix += 1
+  item = {"kind": kind, "label": label}
+  setting = db.get(AppSetting, "customLookupLists") or AppSetting(key="customLookupLists", value={"lists": []})
+  setting.value = {"lists": [*existing_lists, item]}
+  setting.updated_by_id = actor.id
+  db.add(setting)
+  initial_value = (payload.initial_value or "").strip()
+  if initial_value:
+    db.add(LookupValue(kind=kind, value=initial_value, sort_order=0))
+  record_audit(db, request, actor, "lookup_list.created", "lookup_list", kind, after={**item, "initial_value": initial_value})
+  db.commit()
+  return {**item, "values": [initial_value] if initial_value else []}
+
+
+@app.delete("/api/lookup-lists/{kind}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_lookup_list(kind: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  if kind in BUILTIN_LOOKUP_KINDS:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Built-in lists cannot be deleted")
+  existing_lists = custom_lookup_lists(db)
+  target = next((item for item in existing_lists if item["kind"] == kind), None)
+  if not target:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Custom list not found")
+  db.execute(update(LookupValue).where(LookupValue.kind == kind, LookupValue.active.is_(True)).values(active=False))
+  setting = db.get(AppSetting, "customLookupLists")
+  setting.value = {"lists": [item for item in existing_lists if item["kind"] != kind]}
+  setting.updated_by_id = actor.id
+  record_audit(db, request, actor, "lookup_list.deleted", "lookup_list", kind, before=target)
+  db.commit()
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.post("/api/lookups", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
 def create_lookup(payload: LookupCreate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
   require_roles(actor, "super_admin", "admin")
+  if not lookup_kind_exists(db, payload.kind):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Dropdown list not found")
   value = payload.value.strip()
   if payload.kind == "status" and value not in ALLOWED_TRANSITIONS:
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket statuses are controlled by the workflow")

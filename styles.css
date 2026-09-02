@@ -1570,6 +1570,27 @@ dialog::backdrop {
   font-size: 12px;
 }
 
+.lookup-control-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.lookup-control-row select {
+  min-width: 0;
+}
+
+@media (max-width: 820px) {
+  .lookup-control-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .lookup-control-row select {
+    grid-column: 1 / -1;
+  }
+}
+
 .danger-text {
   color: var(--red);
 }
