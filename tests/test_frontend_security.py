@@ -106,6 +106,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function updateAssetFilters()", self.javascript)
     self.assertIn('state.assetViewMode === "cards" ? assetCardMarkup(asset) : assetCompactMarkup(asset)', self.javascript)
 
+  def test_asset_assignment_fields_and_conditional_return_date_are_required(self):
+    for element_id in ("assetDevice", "assetBrandModel", "assetSerialNumber", "assetOs", "assetStatus", "assetCondition", "assetCurrentUser", "assetAssignedDate"):
+      self.assertRegex(self.html, rf'id="{element_id}"[^>]*required')
+    self.assertIn("function updateAssetRequiredState()", self.javascript)
+    self.assertIn('status === "unassigned" && !returnedDateValue', self.javascript)
+    self.assertIn("version: Number(asset.version || 1)", self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

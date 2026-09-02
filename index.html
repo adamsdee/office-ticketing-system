@@ -404,11 +404,11 @@
           <label>Device<input id="assetDevice" placeholder="Laptop, Mobile Phone, POS" required /></label>
           <label>Brand/Model<input id="assetBrandModel" required /></label>
           <label>Serial Number<input id="assetSerialNumber" required /></label>
-          <label>OS<input id="assetOs" /></label>
-          <label>Status<select id="assetStatus"><option>assigned</option><option>unassigned</option></select></label>
-          <label>Condition<select id="assetCondition"><option>good</option><option>fair</option><option>faulty</option><option>missing</option></select></label>
-          <label>Current User<input id="assetCurrentUser" /></label>
-          <label>Assigned Date<input id="assetAssignedDate" type="date" /></label>
+          <label>OS<input id="assetOs" required /></label>
+          <label>Status<select id="assetStatus" required><option>assigned</option><option>unassigned</option></select></label>
+          <label>Condition<select id="assetCondition" required><option>good</option><option>fair</option><option>faulty</option><option>missing</option></select></label>
+          <label>Current User<input id="assetCurrentUser" required /></label>
+          <label>Assigned Date<input id="assetAssignedDate" type="date" required /></label>
           <label>Returned Date<input id="assetReturnedDate" type="date" /></label>
           <label class="wide">Remark<textarea id="assetRemark"></textarea></label>
           <label class="wide">Asset User History<textarea id="assetHistory" placeholder="One history entry per line"></textarea></label>

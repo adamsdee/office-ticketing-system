@@ -907,8 +907,8 @@ def asset_snapshot(asset: Asset) -> dict:
 def apply_asset_payload(asset: Asset, payload: AssetCreate, db: Session):
   values = payload.model_dump()
   assigned = db.get(User, payload.assigned_user_id) if payload.assigned_user_id else None
-  if payload.assigned_user_id and not assigned:
-    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Assigned user not found")
+  if not assigned or not assigned.active or assigned.archived:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Current User must be an active employee")
   for key, value in values.items():
     setattr(asset, key, value.strip() if isinstance(value, str) else value)
   asset.assigned_to_text = f"{assigned.first_name} {assigned.last_name}" if assigned else ""

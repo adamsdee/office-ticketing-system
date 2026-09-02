@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -108,13 +108,19 @@ class AssetCreate(BaseModel):
   device: str = Field(min_length=1, max_length=120)
   brand_model: str = Field(min_length=1, max_length=200)
   serial_number: str = Field(min_length=1, max_length=200)
-  operating_system: str = Field(default="", max_length=160)
+  operating_system: str = Field(min_length=1, max_length=160)
   status: str = Field(pattern="^(assigned|unassigned|repair|lost|retired|disposed)$")
   condition: str = Field(pattern="^(good|fair|faulty|missing)$")
   remark: str = Field(default="", max_length=10_000)
-  assigned_user_id: str | None = Field(default=None, max_length=64)
-  assigned_date: date | None = None
+  assigned_user_id: str = Field(min_length=1, max_length=64)
+  assigned_date: date
   returned_date: date | None = None
+
+  @model_validator(mode="after")
+  def require_returned_date_when_unassigned(self):
+    if self.status == "unassigned" and self.returned_date is None:
+      raise ValueError("Returned Date is required when Status is Unassigned")
+    return self
 
 
 class AssetUpdate(AssetCreate):

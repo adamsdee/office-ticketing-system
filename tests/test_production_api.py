@@ -376,7 +376,8 @@ class ProductionApiTests(unittest.TestCase):
       "/api/assets",
       json={
         "device": "Laptop", "brand_model": "Test Model", "serial_number": "SER-001",
-        "status": "unassigned", "condition": "good",
+        "operating_system": "Windows 11", "status": "assigned", "condition": "good",
+        "assigned_user_id": "U-ONE", "assigned_date": "2026-09-02",
       },
       headers={"X-CSRF-Token": csrf},
     )
@@ -386,18 +387,34 @@ class ProductionApiTests(unittest.TestCase):
     csrf = self.login("admin", "SecureAdmin123!")
     payload = {
       "device": "Laptop", "brand_model": "Test Model", "serial_number": "SER-001",
-      "asset_tag": "BB-001", "status": "unassigned", "condition": "good",
+      "asset_tag": "BB-001", "operating_system": "Windows 11", "status": "assigned", "condition": "good",
+      "assigned_user_id": "U-ONE", "assigned_date": "2026-09-02",
     }
     first = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
     second = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
     self.assertEqual(first.status_code, 201, first.text)
     self.assertEqual(second.status_code, 409, second.text)
 
+  def test_unassigned_asset_requires_returned_date(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    payload = {
+      "device": "Laptop", "brand_model": "Returned Model", "serial_number": "RETURN-001",
+      "operating_system": "Windows 11", "status": "unassigned", "condition": "good",
+      "assigned_user_id": "U-ONE", "assigned_date": "2026-09-01",
+    }
+    rejected = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(rejected.status_code, 422, rejected.text)
+    accepted = self.client.post(
+      "/api/assets", json={**payload, "returned_date": "2026-09-02"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(accepted.status_code, 201, accepted.text)
+
   def test_asset_can_be_edited_archived_or_permanently_deleted(self):
     csrf = self.login("admin", "SecureAdmin123!")
     payload = {
       "device": "Laptop", "brand_model": "Original Model", "serial_number": "ASSET-EDIT-1",
-      "asset_tag": "EDIT-1", "status": "unassigned", "condition": "good",
+      "asset_tag": "EDIT-1", "operating_system": "Windows 11", "status": "assigned", "condition": "good",
+      "assigned_user_id": "U-ONE", "assigned_date": "2026-09-02",
     }
     created = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
     self.assertEqual(created.status_code, 201, created.text)
@@ -552,7 +569,8 @@ class ProductionApiTests(unittest.TestCase):
     csrf = self.login("admin", "SecureAdmin123!")
     rows = [{
       "device": "Laptop", "brand_model": "Bulk Model", "serial_number": "BULK-001",
-      "status": "unassigned", "condition": "good",
+      "operating_system": "Windows 11", "status": "assigned", "condition": "good",
+      "assigned_user_id": "U-ONE", "assigned_date": "2026-09-02",
     }]
     preview = self.client.post("/api/imports/assets", json={"rows": rows, "commit": False}, headers={"X-CSRF-Token": csrf})
     self.assertEqual(preview.status_code, 200, preview.text)
@@ -565,7 +583,11 @@ class ProductionApiTests(unittest.TestCase):
 
   def test_asset_bulk_import_rejects_duplicates_without_writes(self):
     csrf = self.login("admin", "SecureAdmin123!")
-    row = {"device": "Laptop", "brand_model": "Bulk Model", "serial_number": "DUP-001", "status": "unassigned", "condition": "good"}
+    row = {
+      "device": "Laptop", "brand_model": "Bulk Model", "serial_number": "DUP-001",
+      "operating_system": "Windows 11", "status": "assigned", "condition": "good",
+      "assigned_user_id": "U-ONE", "assigned_date": "2026-09-02",
+    }
     response = self.client.post("/api/imports/assets", json={"rows": [row, row], "commit": False}, headers={"X-CSRF-Token": csrf})
     self.assertEqual(response.status_code, 422)
 

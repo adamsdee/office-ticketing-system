@@ -337,6 +337,7 @@ function makeAsset(asset) {
     returnedDate: asset.returnedDate || "",
     archived: asset.archived === true,
     history: asset.history?.length ? asset.history : [],
+    version: Number(asset.version || 1),
   };
 }
 
@@ -735,6 +736,7 @@ function bindEvents() {
   byId("saveTicket").addEventListener("click", saveTicket);
   byId("addAsset").addEventListener("click", openCreateAssetDialog);
   byId("saveAsset").addEventListener("click", saveAsset);
+  byId("assetStatus").addEventListener("change", updateAssetRequiredState);
   byId("assetSearch").addEventListener("input", () => {
     state.assetSearch = byId("assetSearch").value.trim();
     renderAssets();
@@ -1810,7 +1812,16 @@ function openAssetDialog() {
   byId("assetAssignedDate").value = asset?.assignedDate || "";
   byId("assetReturnedDate").value = asset?.returnedDate || "";
   byId("assetHistory").value = asset?.history?.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("\n") || "";
+  updateAssetRequiredState();
   showDialog("assetDialog", context);
+}
+
+function updateAssetRequiredState() {
+  const returnedDate = byId("assetReturnedDate");
+  const isUnassigned = byId("assetStatus").value === "unassigned";
+  returnedDate.required = isUnassigned;
+  returnedDate.closest("label").firstChild.textContent = isUnassigned ? "Returned Date (required)" : "Returned Date";
+  returnedDate.closest("label").classList.toggle("required-when-unassigned", isUnassigned);
 }
 
 async function saveAsset() {
@@ -1818,19 +1829,29 @@ async function saveAsset() {
   const device = byId("assetDevice").value.trim();
   const brandModel = byId("assetBrandModel").value.trim();
   const serialNumber = byId("assetSerialNumber").value.trim();
-  if (!device || !brandModel || !serialNumber) return notify("Device, brand/model, and serial number are required.");
-  const duplicate = state.assets.find((asset) => asset.serialNumber.toLowerCase() === serialNumber.toLowerCase() && asset.id !== state.editingAssetId);
-  if (duplicate) return notify("That serial number already exists in the asset register.");
-  const existing = state.assets.find((asset) => asset.id === state.editingAssetId);
+  const operatingSystem = byId("assetOs").value.trim();
+  const status = byId("assetStatus").value;
+  const condition = byId("assetCondition").value;
   const currentUserValue = byId("assetCurrentUser").value.trim();
   const assignedDateValue = byId("assetAssignedDate").value;
   const returnedDateValue = byId("assetReturnedDate").value;
-  const assignedPerson = state.people.find((person) => fullName(person).toLowerCase() === currentUserValue.toLowerCase());
+  const requiredValues = [
+    ["Device", device], ["Brand/Model", brandModel], ["Serial Number", serialNumber], ["OS", operatingSystem],
+    ["Status", status], ["Condition", condition], ["Current User", currentUserValue], ["Assigned Date", assignedDateValue],
+  ];
+  const missing = requiredValues.find(([, value]) => !value);
+  if (missing) return notify(`${missing[0]} is required.`);
+  if (status === "unassigned" && !returnedDateValue) return notify("Returned Date is required when Status is Unassigned.");
+  const duplicate = state.assets.find((asset) => asset.serialNumber.toLowerCase() === serialNumber.toLowerCase() && asset.id !== state.editingAssetId);
+  if (duplicate) return notify("That serial number already exists in the asset register.");
+  const existing = state.assets.find((asset) => asset.id === state.editingAssetId);
+  const assignedPerson = state.people.find((person) => person.active && !person.archived && fullName(person).toLowerCase() === currentUserValue.toLowerCase());
+  if (!assignedPerson) return notify("Current User must match an active employee in People.");
   const payload = {
     asset_tag: existing?.assetTag || null,
     device, brand_model: brandModel, serial_number: serialNumber,
-    operating_system: byId("assetOs").value.trim(), status: byId("assetStatus").value,
-    condition: byId("assetCondition").value, remark: byId("assetRemark").value.trim(),
+    operating_system: operatingSystem, status,
+    condition, remark: byId("assetRemark").value.trim(),
     assigned_user_id: assignedPerson?.id || null, assigned_date: assignedDateValue || null,
     returned_date: returnedDateValue || null,
   };
