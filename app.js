@@ -1909,14 +1909,12 @@ function renderPeople() {
           }
           ${
             canArchiveOrDeleteUser(person)
-              ? person.archived
-                ? `<button class="secondary-action" type="button" data-restore-user="${escapeAttribute(person.id)}" data-tooltip="Restore this user's login access.">Restore</button>`
-                : `<button class="quiet-action" type="button" data-archive-user="${escapeAttribute(person.id)}" data-tooltip="Archive this user and disable their login access.">Archive</button>`
+              ? `<button class="${person.archived ? "secondary-action" : "quiet-action"}" type="button" data-toggle-user-archive="${escapeAttribute(person.id)}" data-tooltip="${person.archived ? "Unarchive this user and restore login access." : "Archive this user and disable login access."}">${person.archived ? "Unarchive" : "Archive"}</button>`
               : ""
           }
           ${
-            canArchiveOrDeleteUser(person)
-              ? `<button class="danger-action" type="button" data-delete-user="${escapeAttribute(person.id)}" data-tooltip="Archive this user while retaining audit history.">Archive</button>`
+            canArchiveOrDeleteUser(person) && person.archived
+              ? `<button class="danger-action" type="button" data-delete-user="${escapeAttribute(person.id)}" data-tooltip="Permanently delete this archived account while retaining anonymized service history.">Delete</button>`
               : ""
           }
         </div>
@@ -1936,8 +1934,7 @@ function renderPeople() {
     });
   });
   byId("peopleGrid").querySelectorAll("[data-edit-user]").forEach((button) => button.addEventListener("click", () => openEditUserDialog(button.dataset.editUser)));
-  byId("peopleGrid").querySelectorAll("[data-archive-user]").forEach((button) => button.addEventListener("click", () => archiveUser(button.dataset.archiveUser)));
-  byId("peopleGrid").querySelectorAll("[data-restore-user]").forEach((button) => button.addEventListener("click", () => restoreUser(button.dataset.restoreUser)));
+  byId("peopleGrid").querySelectorAll("[data-toggle-user-archive]").forEach((button) => button.addEventListener("click", () => toggleUserArchive(button.dataset.toggleUserArchive)));
   byId("peopleGrid").querySelectorAll("[data-delete-user]").forEach((button) => button.addEventListener("click", () => deleteUser(button.dataset.deleteUser)));
   if (state.activePersonId && canViewPersonDetail(state.activePersonId)) renderPeopleDetailLayer();
   else closePeopleDetailLayer(false);
@@ -2249,6 +2246,12 @@ async function archiveUser(userId) {
   } catch (error) { notify(error.message); }
 }
 
+function toggleUserArchive(userId) {
+  const person = state.people.find((item) => item.id === userId);
+  if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot change this user's archive status.");
+  return person.archived ? restoreUser(userId) : archiveUser(userId);
+}
+
 async function restoreUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot restore this user.");
@@ -2260,11 +2263,16 @@ async function restoreUser(userId) {
   } catch (error) { notify(error.message); }
 }
 
-function deleteUser(userId) {
+async function deleteUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot delete this user.");
-  if (!confirm(`Archive ${fullName(person)} and disable sign-in? Historical references will be retained.`)) return;
-  return archiveUser(userId);
+  if (!person.archived) return notify("Archive this account before deleting it.");
+  if (!confirm(`Permanently delete ${fullName(person)}? The account cannot be recovered. Ticket and audit history will be retained without the account identity.`)) return;
+  try {
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
+    if (state.activePersonId === userId) closePeopleDetailLayer();
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 function renderKnowledge() {

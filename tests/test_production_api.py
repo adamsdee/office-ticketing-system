@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app, settings
-from backend.models import EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, TicketAttachment, User, utcnow
+from backend.models import AuditEvent, EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, TicketAttachment, User, utcnow
 from backend.security import password_hasher
 from backend.sla import process_sla
 
@@ -303,6 +303,30 @@ class ProductionApiTests(unittest.TestCase):
     self.assertNotIn("password_hash", response_data)
     self.assertNotIn("temporary_password", response_data)
     self.assertTrue(response_data["must_change_password"])
+
+  def test_archived_user_can_be_permanently_deleted_without_losing_ticket_history(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    archived = self.client.patch(
+      "/api/users/U-TWO",
+      json={"version": 1, "active": False, "archived": True},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(archived.status_code, 200, archived.text)
+    deleted = self.client.delete("/api/users/U-TWO", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 204, deleted.text)
+    with self.session_factory() as db:
+      self.assertIsNone(db.get(User, "U-TWO"))
+      self.assertIsNone(db.get(Ticket, "TK-TWO").requester_id)
+      event = db.scalar(select(AuditEvent).where(AuditEvent.action == "user.deleted"))
+      self.assertIsNotNone(event)
+      self.assertEqual(event.entity_id, "U-TWO")
+
+  def test_user_must_be_archived_before_permanent_deletion(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.delete("/api/users/U-TWO", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 409, response.text)
+    with self.session_factory() as db:
+      self.assertIsNotNone(db.get(User, "U-TWO"))
 
   def test_user_cannot_create_asset(self):
     csrf = self.login()

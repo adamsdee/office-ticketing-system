@@ -9,7 +9,7 @@ import logging
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -757,6 +757,32 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, actor: User
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User was updated by another administrator") from exc
   db.refresh(target)
   return target
+
+
+@app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_user(user_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  target = db.get(User, user_id)
+  if not target or not can_manage_user(actor, target) or target.id == actor.id:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+  if target.active or not target.archived:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Archive the account before permanently deleting it")
+
+  # Preserve operational history without retaining a foreign-key dependency on
+  # the deleted login account. The UI renders these null actors as "Unknown".
+  db.execute(update(Ticket).where(Ticket.requester_id == target.id).values(requester_id=None))
+  db.execute(update(TicketComment).where(TicketComment.author_id == target.id).values(author_id=None))
+  db.execute(update(TicketAttachment).where(TicketAttachment.uploaded_by_id == target.id).values(uploaded_by_id=None))
+  record_audit(
+    db, request, actor, "user.deleted", "user", target.id,
+    before={"role": target.role, "active": target.active, "archived": target.archived},
+  )
+  db.delete(target)
+  try:
+    db.commit()
+  except (IntegrityError, StaleDataError) as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User could not be deleted because the account changed") from exc
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.post("/api/imports/users", dependencies=[Depends(require_csrf)])

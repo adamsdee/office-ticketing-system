@@ -36,6 +36,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("syncInFlight = false", self.javascript)
     self.assertNotIn("setInterval(fetchRealtimeUpdates, 15000)", self.javascript)
 
+  def test_user_archive_and_delete_controls_are_state_aware(self):
+    self.assertIn('data-toggle-user-archive=', self.javascript)
+    self.assertIn('person.archived ? "Unarchive" : "Archive"', self.javascript)
+    self.assertIn('canArchiveOrDeleteUser(person) && person.archived', self.javascript)
+    self.assertIn('>Delete</button>', self.javascript)
+    self.assertNotIn('data-archive-user=', self.javascript)
+    self.assertNotIn('data-restore-user=', self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

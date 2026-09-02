@@ -111,7 +111,7 @@ class Ticket(Base, TimestampMixin, VersionMixin):
   id: Mapped[str] = mapped_column(String(64), primary_key=True)
   title: Mapped[str] = mapped_column(String(240), nullable=False)
   description: Mapped[str] = mapped_column(Text, nullable=False)
-  requester_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True, nullable=False)
+  requester_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
   assigned_to_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
   category: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
   priority: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
@@ -134,7 +134,7 @@ class TicketComment(Base):
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("COM"))
   ticket_id: Mapped[str] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False)
-  author_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+  author_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
   body: Mapped[str] = mapped_column(Text, nullable=False)
   internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -157,7 +157,7 @@ class TicketAttachment(Base):
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("ATT"))
   ticket_id: Mapped[str] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False)
-  uploaded_by_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+  uploaded_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
   original_name: Mapped[str] = mapped_column(String(240), nullable=False)
   stored_name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
   content_type: Mapped[str] = mapped_column(String(120), nullable=False)
