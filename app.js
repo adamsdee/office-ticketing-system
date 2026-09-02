@@ -333,6 +333,7 @@ function makeAsset(asset) {
     condition: (asset.condition || "good").toLowerCase(),
     remark: asset.remark || "",
     currentUser: asset.currentUser || "",
+    assignedUserId: asset.assignedUserId || asset.assigned_user_id || "",
     assignedDate: asset.assignedDate || "",
     returnedDate: asset.returnedDate || "",
     archived: asset.archived === true,
@@ -1808,7 +1809,7 @@ function openAssetDialog() {
   byId("assetStatus").value = asset?.status || "unassigned";
   byId("assetCondition").value = asset?.condition || "good";
   byId("assetRemark").value = asset?.remark || "";
-  byId("assetCurrentUser").value = asset?.currentUser || "";
+  populateAssetUserOptions(asset);
   byId("assetAssignedDate").value = asset?.assignedDate || "";
   byId("assetReturnedDate").value = asset?.returnedDate || "";
   byId("assetHistory").value = asset?.history?.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("\n") || "";
@@ -1824,6 +1825,18 @@ function updateAssetRequiredState() {
   returnedDate.closest("label").classList.toggle("required-when-unassigned", isUnassigned);
 }
 
+function populateAssetUserOptions(asset = null) {
+  const select = byId("assetCurrentUser");
+  const employees = state.people
+    .filter((person) => person.active && !person.archived)
+    .sort((left, right) => fullName(left).localeCompare(fullName(right)));
+  select.innerHTML = `<option value="">Select staff member</option>${employees
+    .map((person) => `<option value="${escapeAttribute(person.id)}">${escapeHtml(fullName(person))}</option>`)
+    .join("")}`;
+  const matchedByName = employees.find((person) => fullName(person).toLowerCase() === String(asset?.currentUser || "").toLowerCase());
+  select.value = asset?.assignedUserId || matchedByName?.id || "";
+}
+
 async function saveAsset() {
   if (!canManage()) return notify("Only Super Admin and Admin can edit the asset register.");
   const device = byId("assetDevice").value.trim();
@@ -1832,12 +1845,12 @@ async function saveAsset() {
   const operatingSystem = byId("assetOs").value.trim();
   const status = byId("assetStatus").value;
   const condition = byId("assetCondition").value;
-  const currentUserValue = byId("assetCurrentUser").value.trim();
+  const assignedUserId = byId("assetCurrentUser").value;
   const assignedDateValue = byId("assetAssignedDate").value;
   const returnedDateValue = byId("assetReturnedDate").value;
   const requiredValues = [
     ["Device", device], ["Brand/Model", brandModel], ["Serial Number", serialNumber], ["OS", operatingSystem],
-    ["Status", status], ["Condition", condition], ["Current User", currentUserValue], ["Assigned Date", assignedDateValue],
+    ["Status", status], ["Condition", condition], ["Current User", assignedUserId], ["Assigned Date", assignedDateValue],
   ];
   const missing = requiredValues.find(([, value]) => !value);
   if (missing) return notify(`${missing[0]} is required.`);
@@ -1845,14 +1858,14 @@ async function saveAsset() {
   const duplicate = state.assets.find((asset) => asset.serialNumber.toLowerCase() === serialNumber.toLowerCase() && asset.id !== state.editingAssetId);
   if (duplicate) return notify("That serial number already exists in the asset register.");
   const existing = state.assets.find((asset) => asset.id === state.editingAssetId);
-  const assignedPerson = state.people.find((person) => person.active && !person.archived && fullName(person).toLowerCase() === currentUserValue.toLowerCase());
+  const assignedPerson = state.people.find((person) => person.active && !person.archived && person.id === assignedUserId);
   if (!assignedPerson) return notify("Current User must match an active employee in People.");
   const payload = {
     asset_tag: existing?.assetTag || null,
     device, brand_model: brandModel, serial_number: serialNumber,
     operating_system: operatingSystem, status,
     condition, remark: byId("assetRemark").value.trim(),
-    assigned_user_id: assignedPerson?.id || null, assigned_date: assignedDateValue || null,
+    assigned_user_id: assignedPerson.id, assigned_date: assignedDateValue || null,
     returned_date: returnedDateValue || null,
   };
   try {

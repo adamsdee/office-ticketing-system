@@ -112,6 +112,9 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function updateAssetRequiredState()", self.javascript)
     self.assertIn('status === "unassigned" && !returnedDateValue', self.javascript)
     self.assertIn("version: Number(asset.version || 1)", self.javascript)
+    self.assertRegex(self.html, r'<select id="assetCurrentUser" required>')
+    self.assertIn("function populateAssetUserOptions(asset = null)", self.javascript)
+    self.assertIn("person.id === assignedUserId", self.javascript)
 
 
 if __name__ == "__main__":

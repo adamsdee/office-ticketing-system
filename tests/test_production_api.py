@@ -392,8 +392,14 @@ class ProductionApiTests(unittest.TestCase):
     }
     first = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
     second = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
+    same_user_second_device = self.client.post(
+      "/api/assets",
+      json={**payload, "asset_tag": "BB-002", "serial_number": "SER-002"},
+      headers={"X-CSRF-Token": csrf},
+    )
     self.assertEqual(first.status_code, 201, first.text)
     self.assertEqual(second.status_code, 409, second.text)
+    self.assertEqual(same_user_second_device.status_code, 201, same_user_second_device.text)
 
   def test_unassigned_asset_requires_returned_date(self):
     csrf = self.login("admin", "SecureAdmin123!")
