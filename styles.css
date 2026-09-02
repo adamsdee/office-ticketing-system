@@ -326,6 +326,12 @@ h2 {
   flex: 0 1 270px;
 }
 
+.asset-actions .compact-select {
+  flex: 0 0 auto;
+  min-width: max-content;
+  white-space: nowrap;
+}
+
 .asset-actions > button {
   flex: 0 0 auto;
   white-space: nowrap;
