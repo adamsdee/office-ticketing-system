@@ -22,7 +22,7 @@ from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
 from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketAttachment, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
-from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
+from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, LookupUpdate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 from .sla import ensure_notification, queue_email
 from .logging_config import configure_logging
@@ -52,11 +52,41 @@ DEFAULT_LOOKUPS = {
 def validate_lookup_value(db: Session, kind: str, value: str) -> str:
   normalized = value.strip()
   configured = set(db.scalars(select(LookupValue.value).where(LookupValue.kind == kind, LookupValue.active.is_(True))))
-  allowed = configured or DEFAULT_LOOKUPS.get(kind, set())
+  has_configuration = bool(db.scalar(select(func.count(LookupValue.id)).where(LookupValue.kind == kind)))
+  allowed = configured if has_configuration else DEFAULT_LOOKUPS.get(kind, set())
   match = next((item for item in allowed if item.casefold() == normalized.casefold()), None)
   if not match:
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Invalid {kind} value")
   return match
+
+
+def lookup_payload(db: Session) -> tuple[dict[str, list[str]], dict[str, list[dict]]]:
+  rows = list(db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order, LookupValue.value)))
+  values: dict[str, list[str]] = {}
+  options: dict[str, list[dict]] = {}
+  for row in rows:
+    values.setdefault(row.kind, []).append(row.value)
+    options.setdefault(row.kind, []).append({"id": row.id, "value": row.value, "locked": row.kind == "status"})
+  return values, options
+
+
+LOOKUP_USAGE_COLUMNS = {
+  "category": ((Ticket, Ticket.category),),
+  "priority": ((Ticket, Ticket.priority),),
+  "impact": ((Ticket, Ticket.impact),),
+  "urgency": ((Ticket, Ticket.urgency),),
+  "channel": ((Ticket, Ticket.channel),),
+  "status": ((Ticket, Ticket.status),),
+  "team": ((Ticket, Ticket.team), (User, User.team)),
+  "department": ((User, User.department),),
+}
+
+
+def lookup_usage_count(db: Session, kind: str, value: str) -> int:
+  return sum(
+    db.scalar(select(func.count()).select_from(model).where(column == value)) or 0
+    for model, column in LOOKUP_USAGE_COLUMNS.get(kind, ())
+  )
 
 
 def validate_team_lead(db: Session, lead_id: str | None, team: str, user_id: str | None = None) -> None:
@@ -380,10 +410,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
   people_query = scoped_people_query(user).order_by(User.first_name, User.last_name)
   people = list(db.scalars(people_query))
   tickets = list(db.scalars(ticket_query))
-  lookup_rows = list(db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order)))
-  lookups = {}
-  for row in lookup_rows:
-    lookups.setdefault(row.kind, []).append(row.value)
+  lookups, lookup_options = lookup_payload(db)
   articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title)))
   assets = []
   if user.role in MANAGER_ROLES:
@@ -394,7 +421,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "currentUser": client_user(user), "people": [client_user(item) for item in people],
     "tickets": [client_ticket(db, item, user) for item in tickets], "assets": assets,
     "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
-    "lookups": lookups, "activityLogs": audit_rows,
+    "lookups": lookups, "lookupOptions": lookup_options if user.role in MANAGER_ROLES else {}, "activityLogs": audit_rows,
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
@@ -420,10 +447,9 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
   articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.updated_at > since, KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.updated_at)))
   lookup_changed = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.updated_at > since)) or 0
   lookups = None
+  lookup_options = None
   if lookup_changed:
-    lookups = {}
-    for row in db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order)):
-      lookups.setdefault(row.kind, []).append(row.value)
+    lookups, lookup_options = lookup_payload(db)
   settings_payload = None
   if user.role in MANAGER_ROLES and (db.scalar(select(func.count(AppSetting.key)).where(AppSetting.updated_at > since)) or 0):
     rows = {item.key: item.value for item in db.scalars(select(AppSetting))}
@@ -440,6 +466,7 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
     "archivedAssetIds": archived_asset_ids,
     "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
     "lookups": lookups,
+    "lookupOptions": lookup_options if user.role in MANAGER_ROLES else None,
     "activityLogs": audit_rows_for(db, user, since=since),
     "settings": settings_payload,
   }
@@ -1033,7 +1060,7 @@ def list_lookups(_user: User = Depends(get_active_user), db: Session = Depends(g
   rows = db.scalars(select(LookupValue).where(LookupValue.active.is_(True)).order_by(LookupValue.kind, LookupValue.sort_order, LookupValue.value))
   result = {}
   for row in rows:
-    result.setdefault(row.kind, []).append({"id": row.id, "value": row.value})
+    result.setdefault(row.kind, []).append({"id": row.id, "value": row.value, "locked": row.kind == "status"})
   return result
 
 
@@ -1043,20 +1070,71 @@ def create_lookup(payload: LookupCreate, request: Request, actor: User = Depends
   value = payload.value.strip()
   if payload.kind == "status" and value not in ALLOWED_TRANSITIONS:
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket statuses are controlled by the workflow")
-  duplicate = db.scalar(select(LookupValue.id).where(LookupValue.kind == payload.kind, func.lower(LookupValue.value) == value.lower()))
-  if duplicate:
+  duplicate = db.scalar(select(LookupValue).where(LookupValue.kind == payload.kind, func.lower(LookupValue.value) == value.lower()))
+  if duplicate and duplicate.active:
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists")
   position = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.kind == payload.kind)) or 0
-  item = LookupValue(kind=payload.kind, value=value, sort_order=position)
-  db.add(item)
+  item = duplicate or LookupValue(kind=payload.kind, value=value, sort_order=position)
+  if duplicate:
+    item.active = True
+    item.sort_order = position
+  else:
+    db.add(item)
   try:
     db.flush()
-    record_audit(db, request, actor, "lookup.created", "lookup", item.id, after={"kind": item.kind, "value": item.value})
+    record_audit(db, request, actor, "lookup.restored" if duplicate else "lookup.created", "lookup", item.id, after={"kind": item.kind, "value": item.value})
     db.commit()
   except IntegrityError as exc:
     db.rollback()
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists") from exc
   return {"id": item.id, "kind": item.kind, "value": item.value}
+
+
+@app.patch("/api/lookups/{lookup_id}", dependencies=[Depends(require_csrf)])
+def rename_lookup(lookup_id: str, payload: LookupUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  item = db.get(LookupValue, lookup_id)
+  if not item or not item.active:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dropdown option not found")
+  if item.kind == "status":
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket statuses are controlled by the workflow and cannot be renamed")
+  value = payload.value.strip()
+  duplicate = db.scalar(select(LookupValue.id).where(
+    LookupValue.kind == item.kind, LookupValue.id != item.id, func.lower(LookupValue.value) == value.lower(),
+  ))
+  if duplicate:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists")
+  before = {"kind": item.kind, "value": item.value}
+  for model, column in LOOKUP_USAGE_COLUMNS.get(item.kind, ()):
+    db.execute(update(model).where(column == item.value).values({column.key: value}))
+  item.value = value
+  try:
+    record_audit(db, request, actor, "lookup.renamed", "lookup", item.id, before=before, after={"kind": item.kind, "value": value})
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Lookup value already exists") from exc
+  return {"id": item.id, "kind": item.kind, "value": item.value}
+
+
+@app.delete("/api/lookups/{lookup_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_lookup(lookup_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  item = db.get(LookupValue, lookup_id)
+  if not item or not item.active:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dropdown option not found")
+  if item.kind == "status":
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ticket statuses are controlled by the workflow and cannot be deleted")
+  active_count = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.kind == item.kind, LookupValue.active.is_(True))) or 0
+  if active_count <= 1:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Each dropdown must keep at least one option")
+  usage = lookup_usage_count(db, item.kind, item.value)
+  if usage:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This option is used by {usage} record(s). Rename it instead, or update those records before deleting it")
+  item.active = False
+  record_audit(db, request, actor, "lookup.deleted", "lookup", item.id, before={"kind": item.kind, "value": item.value})
+  db.commit()
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/api/settings/{key}")

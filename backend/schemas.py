@@ -138,6 +138,10 @@ class LookupCreate(BaseModel):
   value: str = Field(min_length=1, max_length=160)
 
 
+class LookupUpdate(BaseModel):
+  value: str = Field(min_length=1, max_length=160)
+
+
 class SettingUpdate(BaseModel):
   value: dict
 

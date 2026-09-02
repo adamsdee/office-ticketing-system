@@ -1471,6 +1471,45 @@ dialog::backdrop {
   align-items: center;
 }
 
+.lookup-manager-row {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.lookup-heading,
+.lookup-option,
+.lookup-option-list {
+  display: flex;
+  align-items: center;
+}
+
+.lookup-heading {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lookup-option-list {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lookup-option {
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.lookup-option .text-action {
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+.danger-text {
+  color: var(--red);
+}
+
 .email-settings {
   display: grid;
   gap: 14px;

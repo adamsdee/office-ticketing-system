@@ -70,6 +70,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('criteria.classList.toggle("is-valid", valid)', self.javascript)
     self.assertNotIn('notify("A temporary password', self.javascript)
 
+  def test_dropdown_options_have_add_rename_and_delete_controls(self):
+    self.assertIn('data-edit-lookup=', self.javascript)
+    self.assertIn('data-delete-lookup=', self.javascript)
+    self.assertIn('method: editingLookupId ? "PATCH" : "POST"', self.javascript)
+    self.assertIn('method: "DELETE"', self.javascript)
+    self.assertIn('kind !== "status"', self.javascript)
+    self.assertIn("Workflow controlled", self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

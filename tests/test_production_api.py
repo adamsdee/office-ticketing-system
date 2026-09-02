@@ -228,6 +228,48 @@ class ProductionApiTests(unittest.TestCase):
     custom_status = self.client.post("/api/lookups", json={"kind": "status", "value": "Escalated"}, headers={"X-CSRF-Token": csrf})
     self.assertEqual(custom_status.status_code, 422)
 
+  def test_lookup_can_be_renamed_with_usage_migrated_and_deleted_when_unused(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    baseline = self.client.post(
+      "/api/lookups", json={"kind": "category", "value": "General"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(baseline.status_code, 201, baseline.text)
+    created = self.client.post(
+      "/api/lookups", json={"kind": "category", "value": "Procurement"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(created.status_code, 201, created.text)
+    lookup_id = created.json()["id"]
+    with self.session_factory.begin() as db:
+      db.get(Ticket, "TK-ONE").category = "Procurement"
+    renamed = self.client.patch(
+      f"/api/lookups/{lookup_id}", json={"value": "Purchasing"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(renamed.status_code, 200, renamed.text)
+    with self.session_factory() as db:
+      self.assertEqual(db.get(Ticket, "TK-ONE").category, "Purchasing")
+    in_use = self.client.delete(f"/api/lookups/{lookup_id}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(in_use.status_code, 409, in_use.text)
+    with self.session_factory.begin() as db:
+      db.get(Ticket, "TK-ONE").category = "General"
+    deleted = self.client.delete(f"/api/lookups/{lookup_id}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 204, deleted.text)
+    values = self.client.get("/api/lookups").json().get("category", [])
+    self.assertNotIn(lookup_id, [item["id"] for item in values])
+
+  def test_workflow_status_options_cannot_be_renamed_or_deleted(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    created = self.client.post(
+      "/api/lookups", json={"kind": "status", "value": "Open"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(created.status_code, 201, created.text)
+    lookup_id = created.json()["id"]
+    renamed = self.client.patch(
+      f"/api/lookups/{lookup_id}", json={"value": "Started"}, headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(renamed.status_code, 422, renamed.text)
+    deleted = self.client.delete(f"/api/lookups/{lookup_id}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 422, deleted.text)
+
   def test_user_cannot_update_ticket(self):
     csrf = self.login()
     response = self.client.patch(

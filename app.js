@@ -290,6 +290,8 @@ let csrfToken = "";
 let attachmentsEnabled = false;
 let syncCursor = "";
 let syncInFlight = false;
+let lookupOptions = {};
+let editingLookupId = null;
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
   return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
@@ -369,8 +371,8 @@ function normalizeState(savedState, includePrototypeData = true) {
     : (savedState.assets || []);
   const tickets = ticketsSource.map((ticket) => normalizeTicket(ticket, people));
   const assets = assetsSource.map(normalizeAsset);
-  const lookups = { ...base.lookups, ...(savedState.lookups || {}) };
-  lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]);
+  const lookups = includePrototypeData ? { ...base.lookups, ...(savedState.lookups || {}) } : (savedState.lookups || {});
+  if (includePrototypeData) lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]);
   return {
     ...base,
     ...savedState,
@@ -648,6 +650,7 @@ function applyIncrementalSync(payload) {
   const archivedAssets = new Set(payload.archivedAssetIds || []);
   const settingsUpdate = payload.settings || {};
   applyingRemoteState = true;
+  if (payload.lookupOptions !== null && payload.lookupOptions !== undefined) lookupOptions = payload.lookupOptions;
   state = normalizeState({
     ...state,
     people: mergeRecords(state.people, payload.people),
@@ -676,6 +679,7 @@ function applyBootstrap(payload) {
   };
   applyingRemoteState = true;
   attachmentsEnabled = payload.capabilities?.attachments === true;
+  lookupOptions = payload.lookupOptions || {};
   syncCursor = payload.serverTime || new Date().toISOString();
   state = {
     ...normalizeState({
@@ -2449,8 +2453,19 @@ function escapeAttribute(value) {
 
 function renderSettings() {
   byId("lookupList").innerHTML = Object.entries(state.lookups)
-    .map(([kind, values]) => `<div class="lookup-row"><div><strong>${escapeHtml(titleCase(kind))}</strong><p class="meta">${escapeHtml(values.join(", "))}</p></div></div>`)
+    .map(([kind, values]) => {
+      const options = lookupOptions[kind] || values.map((value) => ({ id: "", value, locked: kind === "status" }));
+      return `<div class="lookup-row lookup-manager-row">
+        <div class="lookup-heading"><strong>${escapeHtml(titleCase(kind))}</strong>${kind === "status" ? '<span class="status-pill">Workflow controlled</span>' : ""}</div>
+        <div class="lookup-option-list">${options.map((option) => `<span class="lookup-option">
+          <span>${escapeHtml(option.value)}</span>
+          ${option.id && !option.locked ? `<button class="text-action" type="button" data-edit-lookup="${escapeAttribute(option.id)}" data-tooltip="Rename this dropdown option.">Rename</button><button class="text-action danger-text" type="button" data-delete-lookup="${escapeAttribute(option.id)}" data-tooltip="Delete this unused dropdown option.">Delete</button>` : ""}
+        </span>`).join("")}</div>
+      </div>`;
+    })
     .join("");
+  byId("lookupList").querySelectorAll("[data-edit-lookup]").forEach((button) => button.addEventListener("click", () => openLookupDialog(button.dataset.editLookup)));
+  byId("lookupList").querySelectorAll("[data-delete-lookup]").forEach((button) => button.addEventListener("click", () => deleteLookup(button.dataset.deleteLookup)));
   byId("roleMatrix").innerHTML = Object.entries(roles)
     .map(([key, role]) => `<div class="role-row"><div><strong>${role.label}</strong><ul>${role.permissions.map((item) => `<li>${item}</li>`).join("")}</ul></div><span class="status-pill">${role.views.length} modules</span></div>`)
     .join("");
@@ -2772,14 +2787,29 @@ function activeAdminTicketLoad(adminId) {
   return state.tickets.filter((ticket) => ticket.assignedToId === adminId && isActiveTicket(ticket)).length;
 }
 
-function openLookupDialog() {
+function lookupOptionById(lookupId) {
+  for (const [kind, options] of Object.entries(lookupOptions)) {
+    const option = options.find((item) => item.id === lookupId);
+    if (option) return { ...option, kind };
+  }
+  return null;
+}
+
+function openLookupDialog(lookupId = null) {
   if (!canManage()) return notify("Only Super Admin and Admin can customize settings.");
   const dialog = byId("lookupDialog");
-  if (dialog.dataset.minimized === "true" && dialog.dataset.context === "lookup") return showDialog("lookupDialog", "lookup");
+  const option = lookupId ? lookupOptionById(lookupId) : null;
+  if (lookupId && !option) return notify("That dropdown option is no longer available.");
+  const context = option ? `lookup-${option.id}` : "lookup-new";
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("lookupDialog", context);
   clearDialogDraft(dialog);
-  populateSelect("lookupKind", Object.keys(state.lookups));
-  byId("lookupValue").value = "";
-  showDialog("lookupDialog", "lookup");
+  editingLookupId = option?.id || null;
+  byId("lookupDialogTitle").textContent = option ? `Rename ${titleCase(option.kind)} Option` : "Add Custom Option";
+  populateSelect("lookupKind", Object.keys(state.lookups).filter((kind) => kind !== "status"));
+  byId("lookupKind").value = option?.kind || Object.keys(state.lookups).find((kind) => kind !== "status") || "category";
+  byId("lookupKind").disabled = Boolean(option);
+  byId("lookupValue").value = option?.value || "";
+  showDialog("lookupDialog", context);
 }
 
 async function saveLookup() {
@@ -2787,9 +2817,24 @@ async function saveLookup() {
   const value = byId("lookupValue").value.trim();
   if (!value) return notify("Enter a value first.");
   try {
-    await apiRequest("/api/lookups", { method: "POST", body: JSON.stringify({ kind, value }) });
+    await apiRequest(editingLookupId ? `/api/lookups/${encodeURIComponent(editingLookupId)}` : "/api/lookups", {
+      method: editingLookupId ? "PATCH" : "POST",
+      body: JSON.stringify(editingLookupId ? { value } : { kind, value }),
+    });
+    editingLookupId = null;
+    byId("lookupKind").disabled = false;
     clearDialogDraft(byId("lookupDialog"));
     byId("lookupDialog").close();
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
+}
+
+async function deleteLookup(lookupId) {
+  const option = lookupOptionById(lookupId);
+  if (!option) return notify("That dropdown option is no longer available.");
+  if (!confirm(`Delete the ${option.kind} option “${option.value}”? This is allowed only when no records use it.`)) return;
+  try {
+    await apiRequest(`/api/lookups/${encodeURIComponent(lookupId)}`, { method: "DELETE" });
     await hydrateFromBackend();
   } catch (error) { notify(error.message); }
 }
