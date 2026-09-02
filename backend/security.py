@@ -22,12 +22,12 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def validate_password(password: str) -> None:
-  if len(password) < 12:
-    raise ValueError("Password must contain at least 12 characters")
+  if len(password) < 6:
+    raise ValueError("Password must contain at least 6 characters")
   if len(password) > 1024:
     raise ValueError("Password is too long")
-  if not any(char.isalpha() for char in password) or not any(char.isdigit() for char in password):
-    raise ValueError("Password must contain letters and numbers")
+  if not any(char.isdigit() for char in password):
+    raise ValueError("Password must contain at least one number")
 
 
 def new_secret() -> str:

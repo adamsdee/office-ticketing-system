@@ -64,5 +64,5 @@ People and asset imports use a preview/commit protocol. The preview validates
 every row, rejects duplicate identifiers inside the file, resolves existing
 records, and returns their expected versions. Commit repeats validation inside
 one database transaction. If any record changed after preview, no row is
-written. New user rows require a temporary password of at least 12 characters
+written. New user rows require a temporary password of at least 6 characters with at least one number
 and are forced to replace it at first sign-in.

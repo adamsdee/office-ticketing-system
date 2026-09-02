@@ -57,10 +57,18 @@ class FrontendSecurityTests(unittest.TestCase):
 
   def test_create_user_password_has_visibility_control(self):
     self.assertIn('id="showUserPassword" type="checkbox"', self.html)
-    self.assertIn('autocomplete="new-password" minlength="12"', self.html)
+    self.assertIn('id="userPassword" type="password" autocomplete="off" minlength="6"', self.html)
     self.assertIn('byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility)', self.javascript)
     self.assertIn('byId("userPassword").type = byId("showUserPassword").checked ? "text" : "password"', self.javascript)
     self.assertIn('byId("showUserPassword").checked = false', self.javascript)
+
+  def test_create_user_password_criteria_are_inline_and_live(self):
+    self.assertIn('id="userPasswordCriteria" class="password-criteria" aria-live="polite"', self.html)
+    self.assertIn("function userPasswordMeetsCriteria(password)", self.javascript)
+    self.assertIn("password.length >= 6 && /\\d/.test(password)", self.javascript)
+    self.assertIn('byId("userPassword").addEventListener("input", updateUserPasswordCriteria)', self.javascript)
+    self.assertIn('criteria.classList.toggle("is-valid", valid)', self.javascript)
+    self.assertNotIn('notify("A temporary password', self.javascript)
 
 
 if __name__ == "__main__":

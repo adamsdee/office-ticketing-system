@@ -731,6 +731,7 @@ function bindEvents() {
   byId("addUser").addEventListener("click", openCreateUserDialog);
   byId("saveUser").addEventListener("click", saveUserProfile);
   byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility);
+  byId("userPassword").addEventListener("input", updateUserPasswordCriteria);
   byId("bulkUploadPeople").addEventListener("click", () => byId("peopleUploadInput").click());
   byId("peopleUploadInput").addEventListener("change", importPeopleRegister);
   byId("peopleSearch").addEventListener("input", () => {
@@ -2124,6 +2125,7 @@ function openUserDialog() {
   byId("showUserPassword").checked = false;
   byId("userPasswordField").hidden = Boolean(person);
   byId("showUserPasswordField").hidden = Boolean(person);
+  updateUserPasswordCriteria();
   byId("userRole").value = person ? roles[person.role].label : roles.user.label;
   byId("userTeam").value = person?.team || state.lookups.team[0];
   byId("userLead").value = person?.leadId ? fullName(personById(person.leadId)) : "No Team Lead";
@@ -2132,6 +2134,22 @@ function openUserDialog() {
 
 function toggleUserPasswordVisibility() {
   byId("userPassword").type = byId("showUserPassword").checked ? "text" : "password";
+}
+
+function userPasswordMeetsCriteria(password) {
+  return password.length >= 6 && /\d/.test(password);
+}
+
+function updateUserPasswordCriteria(showInvalid = false) {
+  const password = byId("userPassword").value;
+  const criteria = byId("userPasswordCriteria");
+  const valid = userPasswordMeetsCriteria(password);
+  criteria.classList.toggle("is-valid", valid);
+  criteria.classList.toggle("is-invalid", showInvalid && !valid);
+  criteria.textContent = valid
+    ? "Password criteria met: at least 6 characters with at least one number."
+    : "Password must be at least 6 characters and include at least one number.";
+  return valid;
 }
 
 async function saveUserProfile() {
@@ -2155,7 +2173,10 @@ async function saveUserProfile() {
     active: existingPerson ? existingPerson.active !== false : true,
     archived: existingPerson ? existingPerson.archived === true : false,
   };
-  if (!existingPerson && !byId("userPassword").value) return notify("A temporary password of at least 12 characters is required.");
+  if (!existingPerson && !updateUserPasswordCriteria(true)) {
+    byId("userPassword").focus();
+    return;
+  }
   try {
     await apiRequest(existingPerson ? `/api/users/${encodeURIComponent(existingPerson.id)}` : "/api/users", {
       method: existingPerson ? "PATCH" : "POST",

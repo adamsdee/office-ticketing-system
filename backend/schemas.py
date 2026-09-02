@@ -66,7 +66,7 @@ class TicketAction(BaseModel):
 
 class PasswordChange(BaseModel):
   current_password: str = Field(min_length=1, max_length=1024)
-  new_password: str = Field(min_length=12, max_length=1024)
+  new_password: str = Field(min_length=6, max_length=1024)
 
 
 class PasswordResetRequest(BaseModel):
@@ -75,7 +75,7 @@ class PasswordResetRequest(BaseModel):
 
 class PasswordResetComplete(BaseModel):
   token: str = Field(min_length=20, max_length=256)
-  new_password: str = Field(min_length=12, max_length=1024)
+  new_password: str = Field(min_length=6, max_length=1024)
 
 
 class UserCreate(BaseModel):
@@ -87,7 +87,7 @@ class UserCreate(BaseModel):
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
-  temporary_password: str = Field(min_length=12, max_length=1024)
+  temporary_password: str = Field(min_length=6, max_length=1024)
 
 
 class UserUpdate(BaseModel):
@@ -160,7 +160,7 @@ class BulkUserRow(BaseModel):
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
-  temporary_password: str | None = Field(default=None, min_length=12, max_length=1024)
+  temporary_password: str | None = Field(default=None, min_length=6, max_length=1024)
   expected_version: int = Field(default=0, ge=0)
 
 

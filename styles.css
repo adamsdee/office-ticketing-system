@@ -105,6 +105,23 @@ button {
   width: auto;
 }
 
+.password-criteria {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.password-criteria.is-valid {
+  color: #177245;
+  font-weight: 700;
+}
+
+.password-criteria.is-invalid {
+  color: var(--red);
+}
+
 .demo-users {
   display: grid;
   gap: 8px;

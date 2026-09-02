@@ -347,8 +347,8 @@
       <p class="meta">Your migrated or temporary password must be replaced before continuing.</p>
       <div class="form-grid">
         <label class="wide">Current password<input id="currentPassword" type="password" autocomplete="current-password" /></label>
-        <label class="wide">New password<input id="newPassword" type="password" autocomplete="new-password" minlength="12" /></label>
-        <label class="wide">Confirm new password<input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="12" /></label>
+        <label class="wide">New password<input id="newPassword" type="password" autocomplete="new-password" minlength="6" /></label>
+        <label class="wide">Confirm new password<input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="6" /></label>
       </div>
       <p id="passwordChangeError" class="login-error" role="alert"></p>
       <div class="dialog-actions">
@@ -372,7 +372,7 @@
           <label>Username<input id="userUsername" required /></label>
           <label>Team<select id="userTeam"></select></label>
           <label>Team Lead<select id="userLead"></select></label>
-          <label id="userPasswordField" class="wide">Password<input id="userPassword" type="password" autocomplete="new-password" minlength="12" /></label>
+          <label id="userPasswordField" class="wide">Password<input id="userPassword" type="password" autocomplete="off" minlength="6" aria-describedby="userPasswordCriteria" data-lpignore="true" data-1p-ignore="true" /><span id="userPasswordCriteria" class="password-criteria" aria-live="polite">Password must be at least 6 characters and include at least one number.</span></label>
           <label id="showUserPasswordField" class="inline-check wide"><input id="showUserPassword" type="checkbox" />Show password</label>
         </div>
         <div class="dialog-actions">
