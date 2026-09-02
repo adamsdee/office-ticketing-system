@@ -730,6 +730,7 @@ function bindEvents() {
   byId("saveLookup").addEventListener("click", saveLookup);
   byId("addUser").addEventListener("click", openCreateUserDialog);
   byId("saveUser").addEventListener("click", saveUserProfile);
+  byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility);
   byId("bulkUploadPeople").addEventListener("click", () => byId("peopleUploadInput").click());
   byId("peopleUploadInput").addEventListener("change", importPeopleRegister);
   byId("peopleSearch").addEventListener("input", () => {
@@ -2119,10 +2120,18 @@ function openUserDialog() {
   byId("userDepartment").value = person?.department || "";
   byId("userUsername").value = person?.username || "";
   byId("userPassword").value = "";
+  byId("userPassword").type = "password";
+  byId("showUserPassword").checked = false;
+  byId("userPasswordField").hidden = Boolean(person);
+  byId("showUserPasswordField").hidden = Boolean(person);
   byId("userRole").value = person ? roles[person.role].label : roles.user.label;
   byId("userTeam").value = person?.team || state.lookups.team[0];
   byId("userLead").value = person?.leadId ? fullName(personById(person.leadId)) : "No Team Lead";
   showDialog("userDialog", context);
+}
+
+function toggleUserPasswordVisibility() {
+  byId("userPassword").type = byId("showUserPassword").checked ? "text" : "password";
 }
 
 async function saveUserProfile() {

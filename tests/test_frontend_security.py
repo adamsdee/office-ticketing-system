@@ -55,6 +55,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("item?.msg", self.javascript)
     self.assertIn("throw new Error(apiErrorMessage(payload.detail))", self.javascript)
 
+  def test_create_user_password_has_visibility_control(self):
+    self.assertIn('id="showUserPassword" type="checkbox"', self.html)
+    self.assertIn('autocomplete="new-password" minlength="12"', self.html)
+    self.assertIn('byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility)', self.javascript)
+    self.assertIn('byId("userPassword").type = byId("showUserPassword").checked ? "text" : "password"', self.javascript)
+    self.assertIn('byId("showUserPassword").checked = false', self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

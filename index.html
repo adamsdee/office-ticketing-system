@@ -372,7 +372,8 @@
           <label>Username<input id="userUsername" required /></label>
           <label>Team<select id="userTeam"></select></label>
           <label>Team Lead<select id="userLead"></select></label>
-          <label class="wide">Password<input id="userPassword" type="password" /></label>
+          <label id="userPasswordField" class="wide">Password<input id="userPassword" type="password" autocomplete="new-password" minlength="12" /></label>
+          <label id="showUserPasswordField" class="inline-check wide"><input id="showUserPassword" type="checkbox" />Show password</label>
         </div>
         <div class="dialog-actions">
           <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
