@@ -352,15 +352,23 @@ function loadState() {
   return saved ? normalizeState(JSON.parse(saved)) : structuredClone(defaultState);
 }
 
-function normalizeState(savedState) {
+function normalizeState(savedState, includePrototypeData = true) {
   const base = structuredClone(defaultState);
-  const savedPeople = (savedState.people?.length ? savedState.people : base.people).map(normalizePerson);
-  const people = [
-    ...savedPeople,
-    ...base.people.filter((defaultPerson) => !savedPeople.some((person) => person.id === defaultPerson.id)),
-  ];
-  const tickets = (savedState.tickets?.length ? savedState.tickets : base.tickets).map((ticket) => normalizeTicket(ticket, people));
-  const assets = (savedState.assets?.length ? savedState.assets : base.assets).map(normalizeAsset);
+  const peopleSource = includePrototypeData
+    ? (savedState.people?.length ? savedState.people : base.people)
+    : (savedState.people || []);
+  const savedPeople = peopleSource.map(normalizePerson);
+  const people = includePrototypeData
+    ? [...savedPeople, ...base.people.filter((defaultPerson) => !savedPeople.some((person) => person.id === defaultPerson.id))]
+    : savedPeople;
+  const ticketsSource = includePrototypeData
+    ? (savedState.tickets?.length ? savedState.tickets : base.tickets)
+    : (savedState.tickets || []);
+  const assetsSource = includePrototypeData
+    ? (savedState.assets?.length ? savedState.assets : base.assets)
+    : (savedState.assets || []);
+  const tickets = ticketsSource.map((ticket) => normalizeTicket(ticket, people));
+  const assets = assetsSource.map(normalizeAsset);
   const lookups = { ...base.lookups, ...(savedState.lookups || {}) };
   lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]);
   return {
@@ -374,7 +382,9 @@ function normalizeState(savedState) {
     people,
     tickets,
     assets,
-    activityLogs: savedState.activityLogs?.length ? savedState.activityLogs : base.activityLogs,
+    activityLogs: includePrototypeData
+      ? (savedState.activityLogs?.length ? savedState.activityLogs : base.activityLogs)
+      : (savedState.activityLogs || []),
   };
 }
 
@@ -649,7 +659,7 @@ function applyIncrementalSync(payload) {
     notificationSettings: settingsUpdate.notificationSettings || state.notificationSettings,
     timeSettings: settingsUpdate.timeSettings || state.timeSettings,
     assetCounterConfig: settingsUpdate.assetCounterConfig || state.assetCounterConfig,
-  });
+  }, false);
   syncCursor = payload.serverTime || syncCursor;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   applyingRemoteState = false;
@@ -679,7 +689,7 @@ function applyBootstrap(payload) {
       notificationSettings: payload.notificationSettings,
       timeSettings: payload.timeSettings,
       assetCounterConfig: payload.assetCounterConfig,
-    }),
+    }, false),
     ...localUiState,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -982,9 +992,21 @@ async function apiRequest(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, { credentials: "same-origin", ...options, headers });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "The request could not be completed.");
+    throw new Error(apiErrorMessage(payload.detail));
   }
   return response.status === 204 ? null : response.json();
+}
+
+function apiErrorMessage(detail) {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => typeof item === "string" ? item : item?.msg)
+      .filter(Boolean);
+    if (messages.length) return messages.join(" ");
+  }
+  if (detail && typeof detail === "object" && typeof detail.message === "string") return detail.message;
+  return "The request could not be completed.";
 }
 
 function notificationItems() {

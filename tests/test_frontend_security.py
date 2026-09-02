@@ -44,6 +44,17 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertNotIn('data-archive-user=', self.javascript)
     self.assertNotIn('data-restore-user=', self.javascript)
 
+  def test_backend_state_does_not_restore_prototype_records(self):
+    self.assertIn("function normalizeState(savedState, includePrototypeData = true)", self.javascript)
+    self.assertIn("}, false),", self.javascript)
+    self.assertIn("}, false);", self.javascript)
+    self.assertIn(": (savedState.people || [])", self.javascript)
+
+  def test_structured_api_errors_are_human_readable(self):
+    self.assertIn("function apiErrorMessage(detail)", self.javascript)
+    self.assertIn("item?.msg", self.javascript)
+    self.assertIn("throw new Error(apiErrorMessage(payload.detail))", self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()
