@@ -289,6 +289,31 @@ class ProductionApiTests(unittest.TestCase):
     after = self.client.get("/api/bootstrap").json()
     self.assertNotIn(kind, after["lookups"])
 
+  def test_article_can_be_edited_archived_hidden_from_users_and_deleted(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    created = self.client.post(
+      "/api/knowledge",
+      json={"title": "VPN Guide", "category": "Network", "visibility": "All employees", "content": "Original steps", "published": True},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(created.status_code, 201, created.text)
+    article = created.json()
+    archived = self.client.put(
+      f"/api/knowledge/{article['id']}",
+      json={**{key: article[key] for key in ("title", "category", "visibility", "content", "published", "version")}, "content": "Updated steps", "published": False},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(archived.status_code, 200, archived.text)
+    self.assertFalse(archived.json()["published"])
+    self.assertIn(article["id"], [item["id"] for item in self.client.get("/api/knowledge").json()])
+    user_client = TestClient(app)
+    self.addCleanup(user_client.close)
+    user_login = user_client.post("/api/auth/login", json={"username": "userone", "password": "SecureUser123!"})
+    self.assertEqual(user_login.status_code, 200, user_login.text)
+    self.assertNotIn(article["id"], [item["id"] for item in user_client.get("/api/knowledge").json()])
+    deleted = self.client.delete(f"/api/knowledge/{article['id']}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 204, deleted.text)
+
   def test_builtin_lookup_list_cannot_be_deleted(self):
     csrf = self.login("admin", "SecureAdmin123!")
     response = self.client.delete("/api/lookup-lists/category", headers={"X-CSRF-Token": csrf})

@@ -119,6 +119,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function populateAssetUserOptions(asset = null)", self.javascript)
     self.assertIn("person.id === assignedUserId", self.javascript)
 
+  def test_knowledge_articles_have_edit_archive_and_delete_actions(self):
+    self.assertIn('data-article-action="edit"', self.javascript)
+    self.assertIn('data-article-action="archive"', self.javascript)
+    self.assertIn('data-article-action="delete"', self.javascript)
+    self.assertIn('article.published === false ? "Unarchive" : "Archive"', self.javascript)
+    self.assertIn('method: "DELETE"', self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

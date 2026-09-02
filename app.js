@@ -656,9 +656,10 @@ function mergeRecords(existing, changed) {
 
 function applyIncrementalSync(payload) {
   const archivedAssets = new Set(payload.archivedAssetIds || []);
+  const archivedArticles = new Set(payload.archivedArticleIds || []);
   const settingsUpdate = payload.settings || {};
   const hasRenderableChanges = Boolean(
-    payload.people?.length || payload.tickets?.length || payload.assets?.length || payload.articles?.length
+    payload.people?.length || payload.tickets?.length || payload.assets?.length || payload.articles?.length || payload.archivedArticleIds?.length
     || payload.archivedAssetIds?.length || payload.activityLogs?.length || payload.lookups !== null
     || payload.settings !== null
   );
@@ -672,7 +673,7 @@ function applyIncrementalSync(payload) {
     people: mergeRecords(state.people, payload.people),
     tickets: mergeRecords(state.tickets, payload.tickets),
     assets: mergeRecords(state.assets.filter((item) => !archivedAssets.has(item.id)), payload.assets),
-    articles: mergeRecords(state.articles, payload.articles),
+    articles: mergeRecords(state.articles.filter((item) => !archivedArticles.has(item.id)), payload.articles),
     lookups: payload.lookups || state.lookups,
     activityLogs: mergeRecords(state.activityLogs, payload.activityLogs).slice(-250),
     notificationSettings: settingsUpdate.notificationSettings || state.notificationSettings,
@@ -782,6 +783,7 @@ function bindEvents() {
   document.addEventListener("click", closeNotificationsFromOutside);
   document.addEventListener("click", closeAssetMenusFromOutside);
   document.addEventListener("click", closeAssetFiltersFromOutside);
+  document.addEventListener("click", closeArticleMenusFromOutside);
   window.addEventListener("scroll", () => closeOtherAssetMenus(), { capture: true, passive: true });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePeopleDetailLayer();
@@ -2514,13 +2516,13 @@ function renderKnowledge() {
   byId("addArticle").hidden = !canManage();
   byId("knowledgeSearch").value = state.knowledgeSearch || "";
   const query = (state.knowledgeSearch || "").toLowerCase();
-  const articles = state.articles.map(normalizeArticle);
+  const articles = state.articles.map(normalizeArticle).filter((article) => canManage() || article.published !== false);
   const visibleArticles = articles.filter((article) => knowledgeArticleMatchesSearch(article, query));
   const selected = visibleArticles.find((article) => article.title === state.activeArticleTitle) || visibleArticles[0];
   state.activeArticleTitle = selected?.title || "";
   byId("articleList").innerHTML = visibleArticles
     .map(
-      (article, index) => `<button class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""}" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${escapeHtml(article.title)}</strong><p class="meta">${escapeHtml(article.category)} | ${escapeHtml(article.visibility)}</p></button>`,
+      (article, index) => `<article class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""} ${article.published === false ? "archived-article" : ""}"><button class="knowledge-topic-main" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${escapeHtml(article.title)}</strong><p class="meta">${escapeHtml(article.category)} | ${escapeHtml(article.visibility)}${article.published === false ? " | Archived" : ""}</p></button>${canManage() ? articleActionMenu(article) : ""}</article>`,
     )
     .join("") || emptyState(query ? "No article matched that keyword." : "No knowledge articles yet.");
   byId("articleDetail").innerHTML = selected ? knowledgeArticleDetail(selected) : emptyState("Select an article to view its content.");
@@ -2530,6 +2532,7 @@ function renderKnowledge() {
       renderKnowledge();
     });
   });
+  byId("articleList").querySelectorAll("[data-article-action]").forEach((button) => button.addEventListener("click", () => handleArticleAction(button.dataset.articleAction, button.dataset.articleId)));
   renderKnowledgeSuggestions();
 }
 
@@ -2586,9 +2589,62 @@ function knowledgeArticleDetail(article) {
   return `<div>
     <span class="status-pill">${escapeHtml(article.category)}</span>
     <h2>${escapeHtml(article.title)}</h2>
-    <p class="meta">${escapeHtml(article.visibility)}</p>
+    <p class="meta">${escapeHtml(article.visibility)}${article.published === false ? " | Archived" : ""}</p>
   </div>
   <div class="knowledge-content">${paragraphsFromText(article.content)}</div>`;
+}
+
+function articleActionMenu(article) {
+  return `<details class="article-action-menu"><summary aria-label="Article actions">&#8942;</summary><div class="article-action-list">
+    <button type="button" data-article-action="edit" data-article-id="${escapeAttribute(article.id)}">Edit</button>
+    <button type="button" data-article-action="archive" data-article-id="${escapeAttribute(article.id)}">${article.published === false ? "Unarchive" : "Archive"}</button>
+    <button type="button" class="danger-text" data-article-action="delete" data-article-id="${escapeAttribute(article.id)}">Delete</button>
+  </div></details>`;
+}
+
+function closeArticleMenusFromOutside(event) {
+  if (event.target.closest?.(".article-action-menu")) return;
+  document.querySelectorAll(".article-action-menu[open]").forEach((menu) => menu.removeAttribute("open"));
+}
+
+function handleArticleAction(action, articleId) {
+  const article = state.articles.map(normalizeArticle).find((item) => item.id === articleId);
+  if (!article) return notify("Article not found.");
+  if (action === "edit") return editKnowledgeArticle(article);
+  if (action === "archive") return setKnowledgeArticlePublished(article, article.published === false);
+  if (action === "delete") return deleteKnowledgeArticle(article);
+}
+
+async function editKnowledgeArticle(article) {
+  const title = prompt("Article title", article.title);
+  if (!title) return;
+  const category = prompt("Category", article.category) || article.category;
+  const content = prompt("Article content", article.content);
+  if (!content) return notify("Article content is required.");
+  await updateKnowledgeArticle(article, { title, category, content });
+}
+
+async function setKnowledgeArticlePublished(article, published) {
+  if (!published && !confirm(`Archive “${article.title}”? It will no longer be visible to employees.`)) return;
+  await updateKnowledgeArticle(article, { published });
+}
+
+async function updateKnowledgeArticle(article, changes) {
+  try {
+    await apiRequest(`/api/knowledge/${encodeURIComponent(article.id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ title: article.title, category: article.category, visibility: article.visibility, content: article.content, published: article.published !== false, version: article.version, ...changes }),
+    });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
+}
+
+async function deleteKnowledgeArticle(article) {
+  if (!confirm(`Permanently delete “${article.title}”? This cannot be undone.`)) return;
+  try {
+    await apiRequest(`/api/knowledge/${encodeURIComponent(article.id)}`, { method: "DELETE" });
+    await hydrateFromBackend();
+  } catch (error) { notify(error.message); }
 }
 
 async function createKnowledgeArticle() {

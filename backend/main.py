@@ -426,7 +426,10 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
   people = list(db.scalars(people_query))
   tickets = list(db.scalars(ticket_query))
   lookups, lookup_options = lookup_payload(db)
-  articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title)))
+  article_query = select(KnowledgeArticle).order_by(KnowledgeArticle.title)
+  if user.role not in MANAGER_ROLES:
+    article_query = article_query.where(KnowledgeArticle.published.is_(True))
+  articles = list(db.scalars(article_query))
   assets = []
   if user.role in MANAGER_ROLES:
     assets = [client_asset(item) for item in db.scalars(select(Asset).where(Asset.archived_at.is_(None)).order_by(Asset.created_at.desc()))]
@@ -435,7 +438,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
   return {
     "currentUser": client_user(user), "people": [client_user(item) for item in people],
     "tickets": [client_ticket(db, item, user) for item in tickets], "assets": assets,
-    "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
+    "articles": [article_snapshot(item) for item in articles],
     "lookups": lookups, "lookupOptions": lookup_options if user.role in MANAGER_ROLES else {}, "activityLogs": audit_rows,
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
@@ -460,7 +463,11 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
   if user.role in MANAGER_ROLES:
     assets = [client_asset(item) for item in db.scalars(select(Asset).where(Asset.updated_at > since, Asset.archived_at.is_(None)).order_by(Asset.updated_at))]
     archived_asset_ids = list(db.scalars(select(Asset.id).where(Asset.archived_at > since)))
-  articles = list(db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.updated_at > since, KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.updated_at)))
+  article_query = select(KnowledgeArticle).where(KnowledgeArticle.updated_at > since).order_by(KnowledgeArticle.updated_at)
+  if user.role not in MANAGER_ROLES:
+    article_query = article_query.where(KnowledgeArticle.published.is_(True))
+  articles = list(db.scalars(article_query))
+  archived_article_ids = [] if user.role in MANAGER_ROLES else list(db.scalars(select(KnowledgeArticle.id).where(KnowledgeArticle.updated_at > since, KnowledgeArticle.published.is_(False))))
   lookup_changed = db.scalar(select(func.count(LookupValue.id)).where(LookupValue.updated_at > since)) or 0
   lookups = None
   lookup_options = None
@@ -481,7 +488,8 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
     "people": [client_user(item) for item in people],
     "assets": assets,
     "archivedAssetIds": archived_asset_ids,
-    "articles": [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles],
+    "articles": [article_snapshot(item) for item in articles],
+    "archivedArticleIds": archived_article_ids,
     "lookups": lookups,
     "lookupOptions": lookup_options if user.role in MANAGER_ROLES else None,
     "activityLogs": audit_rows_for(db, user, since=since),
@@ -1044,9 +1052,11 @@ def bulk_assets(payload: BulkAssetRequest, request: Request, actor: User = Depen
 
 
 @app.get("/api/knowledge")
-def list_knowledge(_user: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  articles = db.scalars(select(KnowledgeArticle).where(KnowledgeArticle.published.is_(True)).order_by(KnowledgeArticle.title))
-  return [{"id": item.id, "title": item.title, "category": item.category, "visibility": item.visibility, "content": item.content, "version": item.version} for item in articles]
+def list_knowledge(user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  query = select(KnowledgeArticle).order_by(KnowledgeArticle.title)
+  if user.role not in MANAGER_ROLES:
+    query = query.where(KnowledgeArticle.published.is_(True))
+  return [article_snapshot(item) for item in db.scalars(query)]
 
 
 def article_snapshot(article: KnowledgeArticle) -> dict:
@@ -1087,6 +1097,19 @@ def update_article(article_id: str, payload: ArticleUpdate, request: Request, ac
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article conflict") from exc
   db.refresh(article)
   return article_snapshot(article)
+
+
+@app.delete("/api/knowledge/{article_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_article(article_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  article = db.get(KnowledgeArticle, article_id)
+  if not article:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+  before = article_snapshot(article)
+  db.delete(article)
+  record_audit(db, request, actor, "article.deleted", "knowledge_article", article_id, before=before)
+  db.commit()
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/api/lookups")
