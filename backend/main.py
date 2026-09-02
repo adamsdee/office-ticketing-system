@@ -9,7 +9,7 @@ import logging
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete as sa_delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -952,7 +952,7 @@ def update_asset(asset_id: str, payload: AssetUpdate, request: Request, actor: U
   return asset_snapshot(asset)
 
 
-@app.delete("/api/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+@app.post("/api/assets/{asset_id}/archive", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def archive_asset(asset_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
   require_roles(actor, "super_admin", "admin")
   asset = db.get(Asset, asset_id)
@@ -962,6 +962,23 @@ def archive_asset(asset_id: str, request: Request, actor: User = Depends(get_act
   db.add(AssetHistory(asset_id=asset.id, actor_id=actor.id, action="Asset archived", details={}))
   record_audit(db, request, actor, "asset.archived", "asset", asset.id, before=asset_snapshot(asset))
   db.commit()
+
+
+@app.delete("/api/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_asset(asset_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  asset = db.get(Asset, asset_id)
+  if not asset:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+  before = asset_snapshot(asset)
+  db.execute(sa_delete(AssetHistory).where(AssetHistory.asset_id == asset.id))
+  db.delete(asset)
+  record_audit(db, request, actor, "asset.deleted", "asset", asset.id, before=before)
+  try:
+    db.commit()
+  except IntegrityError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset could not be deleted") from exc
 
 
 @app.post("/api/imports/assets", dependencies=[Depends(require_csrf)])

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db
 from backend.main import app, settings
-from backend.models import AuditEvent, EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, TicketAttachment, User, utcnow
+from backend.models import Asset, AssetHistory, AuditEvent, EmailOutbox, LoginAttempt, Notification, PasswordResetToken, RateLimitEvent, Ticket, TicketAttachment, User, utcnow
 from backend.security import password_hasher
 from backend.sla import process_sla
 
@@ -392,6 +392,39 @@ class ProductionApiTests(unittest.TestCase):
     second = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
     self.assertEqual(first.status_code, 201, first.text)
     self.assertEqual(second.status_code, 409, second.text)
+
+  def test_asset_can_be_edited_archived_or_permanently_deleted(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    payload = {
+      "device": "Laptop", "brand_model": "Original Model", "serial_number": "ASSET-EDIT-1",
+      "asset_tag": "EDIT-1", "status": "unassigned", "condition": "good",
+    }
+    created = self.client.post("/api/assets", json=payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(created.status_code, 201, created.text)
+    asset_id = created.json()["id"]
+    updated = self.client.put(
+      f"/api/assets/{asset_id}",
+      json={**payload, "brand_model": "Updated Model", "version": created.json()["version"]},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(updated.status_code, 200, updated.text)
+    self.assertEqual(updated.json()["brand_model"], "Updated Model")
+    archived = self.client.post(f"/api/assets/{asset_id}/archive", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(archived.status_code, 204, archived.text)
+    with self.session_factory() as db:
+      self.assertIsNotNone(db.get(Asset, asset_id).archived_at)
+      self.assertGreaterEqual(db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).count(), 3)
+
+    delete_payload = {**payload, "serial_number": "ASSET-DELETE-1", "asset_tag": "DELETE-1"}
+    deletable = self.client.post("/api/assets", json=delete_payload, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deletable.status_code, 201, deletable.text)
+    delete_id = deletable.json()["id"]
+    deleted = self.client.delete(f"/api/assets/{delete_id}", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 204, deleted.text)
+    with self.session_factory() as db:
+      self.assertIsNone(db.get(Asset, delete_id))
+      self.assertEqual(db.query(AssetHistory).filter(AssetHistory.asset_id == delete_id).count(), 0)
+      self.assertIsNotNone(db.scalar(select(AuditEvent).where(AuditEvent.action == "asset.deleted", AuditEvent.entity_id == delete_id)))
 
   def test_password_reset_request_does_not_expose_token(self):
     response = self.client.post("/api/auth/request-password-reset", json={"identity": "one@example.test"})

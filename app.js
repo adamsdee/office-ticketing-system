@@ -1598,33 +1598,48 @@ function updateAssetMenuState(activeMenu = null) {
 function positionAssetActionMenu(menu) {
   const list = menu.querySelector(".row-action-list");
   const summary = menu.querySelector("summary");
-  const wrap = menu.closest(".asset-table-wrap");
-  if (!list || !summary || !wrap) return;
+  if (!list || !summary) return;
   const gap = 6;
   const summaryRect = summary.getBoundingClientRect();
-  const wrapRect = wrap.getBoundingClientRect();
-  const availableBelow = Math.min(wrapRect.bottom, window.innerHeight) - summaryRect.bottom - gap;
-  menu.classList.toggle("opens-upward", list.offsetHeight > availableBelow);
+  const viewportPadding = 8;
+  const listWidth = list.offsetWidth;
+  const listHeight = list.offsetHeight;
+  const left = Math.min(
+    window.innerWidth - listWidth - viewportPadding,
+    Math.max(viewportPadding, summaryRect.right - listWidth),
+  );
+  const fitsBelow = summaryRect.bottom + gap + listHeight <= window.innerHeight - viewportPadding;
+  const top = fitsBelow
+    ? summaryRect.bottom + gap
+    : Math.max(viewportPadding, summaryRect.top - gap - listHeight);
+  list.style.left = `${left}px`;
+  list.style.top = `${top}px`;
 }
 
 async function archiveAsset(assetId) {
   if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
+  if (!confirm(`Archive asset ${asset.serialNumber}? It will leave the active register, but its audit and custody history will be retained.`)) return;
   try {
-    await apiRequest(`/api/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+    await apiRequest(`/api/assets/${encodeURIComponent(assetId)}/archive`, { method: "POST" });
     await hydrateFromBackend();
   } catch (error) {
     notify(error.message);
   }
 }
 
-function deleteAsset(assetId) {
-  if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
+async function deleteAsset(assetId) {
+  if (!canManage()) return notify("Only Super Admin and Admin can delete assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
-  if (!confirm(`Archive asset ${asset.serialNumber}? Its audit and custody history will be retained.`)) return;
-  return archiveAsset(assetId);
+  if (!confirm(`Permanently delete asset ${asset.serialNumber}? The asset and its custody history cannot be recovered.`)) return;
+  try {
+    await apiRequest(`/api/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+    await hydrateFromBackend();
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 function downloadAssetHistory(assetId) {

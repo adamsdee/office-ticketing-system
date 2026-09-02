@@ -78,6 +78,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('kind !== "status"', self.javascript)
     self.assertIn("Workflow controlled", self.javascript)
 
+  def test_asset_menu_exposes_edit_archive_and_delete_without_clipping(self):
+    self.assertIn('data-asset-action="edit"', self.javascript)
+    self.assertIn('data-asset-action="archive"', self.javascript)
+    self.assertIn('data-asset-action="delete"', self.javascript)
+    self.assertIn('method: "POST"', self.javascript)
+    self.assertIn('/archive`', self.javascript)
+    self.assertIn("position: fixed", (Path(__file__).resolve().parent.parent / "styles.css").read_text(encoding="utf-8"))
+    self.assertIn("list.style.top", self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()
