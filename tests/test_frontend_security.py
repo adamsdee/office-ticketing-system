@@ -87,6 +87,25 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("position: fixed", (Path(__file__).resolve().parent.parent / "styles.css").read_text(encoding="utf-8"))
     self.assertIn("list.style.top", self.javascript)
 
+  def test_asset_menu_survives_noop_sync_and_closes_only_on_expected_actions(self):
+    self.assertIn("const hasRenderableChanges = Boolean(", self.javascript)
+    self.assertIn("if (!hasRenderableChanges) return", self.javascript)
+    self.assertIn("let openAssetMenuId = null", self.javascript)
+    self.assertIn('data-asset-menu-id=', self.javascript)
+    self.assertIn('window.addEventListener("scroll", () => closeOtherAssetMenus()', self.javascript)
+    self.assertIn('if (!event.target.closest?.(".row-action-menu")) closeOtherAssetMenus()', self.javascript)
+    self.assertRegex(self.javascript, r"function toggleAssetFilters\(event\) \{\s*event\.stopPropagation\(\);\s*closeOtherAssetMenus\(\);")
+
+  def test_asset_filter_and_view_controls_are_available(self):
+    for element_id in (
+      "assetFilterToggle", "assetDeviceFilter", "assetStatusFilter", "assetConditionFilter",
+      "assetAssignmentFilter", "resetAssetFilters", "assetViewMode", "assetAlternativeView",
+    ):
+      self.assertIn(f'id="{element_id}"', self.html)
+    self.assertIn("function assetMatchesFilters(asset)", self.javascript)
+    self.assertIn("function updateAssetFilters()", self.javascript)
+    self.assertIn('state.assetViewMode === "cards" ? assetCardMarkup(asset) : assetCompactMarkup(asset)', self.javascript)
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -62,6 +62,8 @@ const defaultState = {
   activeArticleTitle: "How to request software access",
   activePersonId: null,
   assetSearch: "",
+  assetViewMode: "table",
+  assetFilters: { device: "all", status: "all", condition: "all", assignment: "all" },
   peopleViewMode: "tiles",
   peopleSearch: "",
   knowledgeSearch: "",
@@ -292,6 +294,7 @@ let syncCursor = "";
 let syncInFlight = false;
 let lookupOptions = {};
 let editingLookupId = null;
+let openAssetMenuId = null;
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
   return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
@@ -453,6 +456,8 @@ function saveState() {
     activeArticleTitle: state.activeArticleTitle,
     activePersonId: state.activePersonId,
     assetSearch: state.assetSearch,
+    assetViewMode: state.assetViewMode,
+    assetFilters: state.assetFilters,
     peopleViewMode: state.peopleViewMode,
     peopleSearch: state.peopleSearch,
     knowledgeSearch: state.knowledgeSearch,
@@ -649,6 +654,13 @@ function mergeRecords(existing, changed) {
 function applyIncrementalSync(payload) {
   const archivedAssets = new Set(payload.archivedAssetIds || []);
   const settingsUpdate = payload.settings || {};
+  const hasRenderableChanges = Boolean(
+    payload.people?.length || payload.tickets?.length || payload.assets?.length || payload.articles?.length
+    || payload.archivedAssetIds?.length || payload.activityLogs?.length || payload.lookups !== null
+    || payload.settings !== null
+  );
+  syncCursor = payload.serverTime || syncCursor;
+  if (!hasRenderableChanges) return;
   applyingRemoteState = true;
   if (payload.lookupOptions !== null && payload.lookupOptions !== undefined) lookupOptions = payload.lookupOptions;
   state = normalizeState({
@@ -663,7 +675,6 @@ function applyIncrementalSync(payload) {
     timeSettings: settingsUpdate.timeSettings || state.timeSettings,
     assetCounterConfig: settingsUpdate.assetCounterConfig || state.assetCounterConfig,
   }, false);
-  syncCursor = payload.serverTime || syncCursor;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   applyingRemoteState = false;
   if (currentUser()) renderCurrentView();
@@ -673,6 +684,8 @@ function applyBootstrap(payload) {
   const userId = payload.currentUser.id;
   const localUiState = {
     assetSearch: state.assetSearch || "",
+    assetViewMode: state.assetViewMode || "table",
+    assetFilters: { ...defaultState.assetFilters, ...(state.assetFilters || {}) },
     peopleSearch: state.peopleSearch || "",
     knowledgeSearch: state.knowledgeSearch || "",
     activityLogFilters: { ...defaultState.activityLogFilters, ...(state.activityLogFilters || {}) },
@@ -726,6 +739,16 @@ function bindEvents() {
     state.assetSearch = byId("assetSearch").value.trim();
     renderAssets();
   });
+  byId("assetFilterToggle").addEventListener("click", toggleAssetFilters);
+  byId("resetAssetFilters").addEventListener("click", resetAssetFilters);
+  ["assetDeviceFilter", "assetStatusFilter", "assetConditionFilter", "assetAssignmentFilter"].forEach((id) => {
+    byId(id).addEventListener("change", updateAssetFilters);
+  });
+  byId("assetViewMode").addEventListener("change", () => {
+    state.assetViewMode = byId("assetViewMode").value;
+    saveState();
+    renderAssets();
+  });
   byId("bulkUploadAssets").addEventListener("click", () => byId("assetUploadInput").click());
   byId("assetUploadInput").addEventListener("change", importAssetRegister);
   byId("downloadAssets").addEventListener("click", downloadAssetRegister);
@@ -751,6 +774,8 @@ function bindEvents() {
   byId("notificationBell").addEventListener("click", toggleNotifications);
   document.addEventListener("click", closeNotificationsFromOutside);
   document.addEventListener("click", closeAssetMenusFromOutside);
+  document.addEventListener("click", closeAssetFiltersFromOutside);
+  window.addEventListener("scroll", () => closeOtherAssetMenus(), { capture: true, passive: true });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePeopleDetailLayer();
   });
@@ -1427,8 +1452,16 @@ function renderAssets() {
   if (!canManage()) return;
   renderAssetCounters();
   const query = (state.assetSearch || "").toLowerCase();
-  const assets = state.assets.filter((asset) => assetMatchesSearch(asset, query));
+  const assets = state.assets.filter((asset) => assetMatchesSearch(asset, query) && assetMatchesFilters(asset));
   byId("assetSearch").value = state.assetSearch || "";
+  renderAssetFilterControls();
+  byId("assetViewMode").value = state.assetViewMode || "table";
+  const tableWrap = byId("assetRows").closest(".asset-table-wrap");
+  const alternativeView = byId("assetAlternativeView");
+  const alternative = state.assetViewMode !== "table";
+  tableWrap.classList.toggle("is-hidden", alternative);
+  alternativeView.classList.toggle("is-hidden", !alternative);
+  alternativeView.classList.toggle("compact-mode", state.assetViewMode === "compact");
   byId("assetRows").innerHTML =
     assets
       .map(
@@ -1443,30 +1476,107 @@ function renderAssets() {
           <td>${escapeHtml(asset.currentUser || "-")}</td>
           <td>${escapeHtml(asset.assignedDate || "-")}</td>
           <td>${escapeHtml(asset.returnedDate || "-")}</td>
-          <td>
-            <details class="row-action-menu">
-              <summary aria-label="Asset actions" data-tooltip="Open asset actions.">&#8942;</summary>
-              <div class="row-action-list">
-                <button type="button" data-asset-action="edit" data-asset-id="${escapeAttribute(asset.id)}">Edit</button>
-                <button type="button" data-asset-action="archive" data-asset-id="${escapeAttribute(asset.id)}" ${asset.archived ? "disabled" : ""}>Archive</button>
-                <button type="button" data-asset-action="download-history" data-asset-id="${escapeAttribute(asset.id)}">Download History</button>
-                <button type="button" data-asset-action="delete" data-asset-id="${escapeAttribute(asset.id)}">Delete</button>
-              </div>
-            </details>
-          </td>
+          <td>${assetActionMenu(asset)}</td>
           <td>${escapeHtml(asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-")}</td>
         </tr>`,
       )
-      .join("") || `<tr><td colspan="12">${emptyState(query ? "No asset matched that search." : "No assets have been added.")}</td></tr>`;
-  byId("assetRows").querySelectorAll("[data-asset-action]").forEach((button) => {
+      .join("") || `<tr><td colspan="12">${emptyState(query || assetFiltersActive() ? "No assets matched the current search and filters." : "No assets have been added.")}</td></tr>`;
+  alternativeView.innerHTML = alternative
+    ? assets.map((asset) => state.assetViewMode === "cards" ? assetCardMarkup(asset) : assetCompactMarkup(asset)).join("")
+      || emptyState(query || assetFiltersActive() ? "No assets matched the current search and filters." : "No assets have been added.")
+    : "";
+  bindAssetActionMenus(alternative ? alternativeView : byId("assetRows"));
+}
+
+function assetActionMenu(asset) {
+  return `<details class="row-action-menu" data-asset-menu-id="${escapeAttribute(asset.id)}">
+    <summary aria-label="Asset actions" data-tooltip="Open asset actions.">&#8942;</summary>
+    <div class="row-action-list">
+      <button type="button" data-asset-action="edit" data-asset-id="${escapeAttribute(asset.id)}">Edit</button>
+      <button type="button" data-asset-action="archive" data-asset-id="${escapeAttribute(asset.id)}">Archive</button>
+      <button type="button" data-asset-action="download-history" data-asset-id="${escapeAttribute(asset.id)}">Download History</button>
+      <button type="button" data-asset-action="delete" data-asset-id="${escapeAttribute(asset.id)}">Delete</button>
+    </div>
+  </details>`;
+}
+
+function assetCardMarkup(asset) {
+  return `<article class="asset-view-card">
+    <div class="asset-view-heading"><div><strong>${escapeHtml(asset.device)}</strong><p class="meta">${escapeHtml(asset.brandModel)} | ${escapeHtml(asset.serialNumber)}</p></div>${assetActionMenu(asset)}</div>
+    <div class="asset-view-pills"><span class="status-pill">${escapeHtml(titleCase(asset.status))}</span><span class="condition-pill condition-${escapeAttribute(asset.condition)}">${escapeHtml(titleCase(asset.condition))}</span></div>
+    <p>${escapeHtml(asset.remark || "No remark")}</p><p class="meta">User: ${escapeHtml(asset.currentUser || "Unassigned")} | OS: ${escapeHtml(asset.os || "-")}</p>
+  </article>`;
+}
+
+function assetCompactMarkup(asset) {
+  return `<article class="asset-compact-row"><div><strong>${escapeHtml(asset.device)} — ${escapeHtml(asset.brandModel)}</strong><p class="meta">${escapeHtml(asset.serialNumber)} | ${escapeHtml(titleCase(asset.status))} | ${escapeHtml(titleCase(asset.condition))} | ${escapeHtml(asset.currentUser || "Unassigned")}</p></div>${assetActionMenu(asset)}</article>`;
+}
+
+function bindAssetActionMenus(container) {
+  container.querySelectorAll("[data-asset-action]").forEach((button) => {
     button.addEventListener("click", () => handleAssetAction(button.dataset.assetAction, button.dataset.assetId));
   });
-  byId("assetRows").querySelectorAll(".row-action-menu").forEach((menu) => {
+  container.querySelectorAll(".row-action-menu").forEach((menu) => {
     menu.addEventListener("toggle", () => {
-      if (menu.open) closeOtherAssetMenus(menu);
+      if (menu.open) {
+        openAssetMenuId = menu.dataset.assetMenuId;
+        closeOtherAssetMenus(menu);
+      } else if (openAssetMenuId === menu.dataset.assetMenuId) {
+        openAssetMenuId = null;
+      }
       updateAssetMenuState(menu.open ? menu : null);
     });
   });
+  if (openAssetMenuId) {
+    const menu = [...container.querySelectorAll(".row-action-menu")].find((item) => item.dataset.assetMenuId === openAssetMenuId);
+    if (menu) {
+      menu.open = true;
+      requestAnimationFrame(() => updateAssetMenuState(menu));
+    }
+  }
+}
+
+function assetMatchesFilters(asset) {
+  const filters = { ...defaultState.assetFilters, ...(state.assetFilters || {}) };
+  if (filters.device !== "all" && asset.device !== filters.device) return false;
+  if (filters.status !== "all" && asset.status !== filters.status) return false;
+  if (filters.condition !== "all" && asset.condition !== filters.condition) return false;
+  if (filters.assignment === "assigned" && !asset.currentUser) return false;
+  if (filters.assignment === "unassigned" && asset.currentUser) return false;
+  return true;
+}
+
+function renderAssetFilterControls() {
+  const filters = { ...defaultState.assetFilters, ...(state.assetFilters || {}) };
+  populateSelect("assetDeviceFilter", ["All devices", ...uniqueValues(state.assets.map((asset) => asset.device))]);
+  byId("assetDeviceFilter").value = filters.device === "all" ? "All devices" : filters.device;
+  populateSelect("assetStatusFilter", ["All statuses", ...uniqueValues(state.assets.map((asset) => asset.status))]);
+  byId("assetStatusFilter").value = filters.status === "all" ? "All statuses" : filters.status;
+  populateSelect("assetConditionFilter", ["All conditions", ...uniqueValues(state.assets.map((asset) => asset.condition))]);
+  byId("assetConditionFilter").value = filters.condition === "all" ? "All conditions" : filters.condition;
+  byId("assetAssignmentFilter").value = filters.assignment;
+  byId("assetFilterToggle").classList.toggle("active", assetFiltersActive());
+}
+
+function updateAssetFilters() {
+  state.assetFilters = {
+    device: byId("assetDeviceFilter").value === "All devices" ? "all" : byId("assetDeviceFilter").value,
+    status: byId("assetStatusFilter").value === "All statuses" ? "all" : byId("assetStatusFilter").value,
+    condition: byId("assetConditionFilter").value === "All conditions" ? "all" : byId("assetConditionFilter").value,
+    assignment: byId("assetAssignmentFilter").value,
+  };
+  saveState();
+  renderAssets();
+}
+
+function assetFiltersActive() {
+  return Object.values({ ...defaultState.assetFilters, ...(state.assetFilters || {}) }).some((value) => value !== "all");
+}
+
+function resetAssetFilters() {
+  state.assetFilters = { ...defaultState.assetFilters };
+  saveState();
+  renderAssets();
 }
 
 function canPauseTicketTimer(ticket) {
@@ -1577,11 +1687,27 @@ function closeOtherAssetMenus(activeMenu = null) {
   document.querySelectorAll(".row-action-menu[open]").forEach((menu) => {
     if (menu !== activeMenu) menu.removeAttribute("open");
   });
+  openAssetMenuId = activeMenu?.dataset.assetMenuId || null;
   updateAssetMenuState(activeMenu?.open ? activeMenu : null);
 }
 
 function closeAssetMenusFromOutside(event) {
   if (!event.target.closest?.(".row-action-menu")) closeOtherAssetMenus();
+}
+
+function toggleAssetFilters(event) {
+  event.stopPropagation();
+  closeOtherAssetMenus();
+  const dropdown = byId("assetFilterDropdown");
+  const willOpen = dropdown.classList.contains("is-hidden");
+  dropdown.classList.toggle("is-hidden", !willOpen);
+  byId("assetFilterToggle").setAttribute("aria-expanded", String(willOpen));
+}
+
+function closeAssetFiltersFromOutside(event) {
+  if (event.target.closest?.(".asset-filter-menu")) return;
+  byId("assetFilterDropdown")?.classList.add("is-hidden");
+  byId("assetFilterToggle")?.setAttribute("aria-expanded", "false");
 }
 
 function updateAssetMenuState(activeMenu = null) {

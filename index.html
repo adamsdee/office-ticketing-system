@@ -130,6 +130,17 @@
               </div>
               <div class="asset-actions">
                 <input id="assetSearch" class="compact-search" type="search" placeholder="Search assets" aria-label="Search asset register" />
+                <div class="asset-filter-menu">
+                  <button id="assetFilterToggle" class="secondary-action filter-toggle" type="button" aria-expanded="false">Filter ▾</button>
+                  <div id="assetFilterDropdown" class="asset-filter-dropdown is-hidden">
+                    <label>Device<select id="assetDeviceFilter"></select></label>
+                    <label>Status<select id="assetStatusFilter"></select></label>
+                    <label>Condition<select id="assetConditionFilter"></select></label>
+                    <label>Assignment<select id="assetAssignmentFilter"><option value="all">All</option><option value="assigned">Assigned</option><option value="unassigned">Unassigned</option></select></label>
+                    <button id="resetAssetFilters" class="quiet-action" type="button">Clear Filters</button>
+                  </div>
+                </div>
+                <label class="compact-select">View<select id="assetViewMode"><option value="table">Table</option><option value="cards">Cards</option><option value="compact">Compact</option></select></label>
                 <button id="addAsset" class="secondary-action" type="button" data-tooltip="Add a single asset to the register.">+ Add Asset</button>
                 <button id="bulkUploadAssets" class="secondary-action" type="button" data-tooltip="Bulk upload assets from an Excel workbook, CSV, or TSV file.">Bulk Upload</button>
                 <button id="customizeAssetCounters" class="quiet-action" type="button" data-tooltip="Choose extra device types to show as counters.">Customize Counters</button>
@@ -158,6 +169,7 @@
                 <tbody id="assetRows"></tbody>
               </table>
             </div>
+            <div id="assetAlternativeView" class="asset-alternative-view is-hidden"></div>
           </div>
         </section>
 
