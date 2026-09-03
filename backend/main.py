@@ -406,9 +406,12 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
     TicketComment.ticket_id == ticket.id,
     (TicketComment.internal.is_(False)) if actor.role == "user" else True,
   ).order_by(TicketComment.created_at))]
+  history_query = select(TicketHistory).where(TicketHistory.ticket_id == ticket.id)
+  if actor.role == "user":
+    history_query = history_query.where(TicketHistory.action != "Added internal note")
   result["history"] = [{
     "id": item.id, "actorId": item.actor_id, "action": item.action, "at": item.created_at.isoformat(),
-  } for item in db.scalars(select(TicketHistory).where(TicketHistory.ticket_id == ticket.id).order_by(TicketHistory.created_at))]
+  } for item in db.scalars(history_query.order_by(TicketHistory.created_at))]
   result["attachments"] = [{
     "id": item.id, "name": item.original_name, "contentType": item.content_type,
     "sizeBytes": item.size_bytes, "uploadedById": item.uploaded_by_id, "createdAt": item.created_at.isoformat(),

@@ -616,6 +616,12 @@ class ProductionApiTests(unittest.TestCase):
       headers={"X-CSRF-Token": support_csrf},
     )
     self.assertEqual(internal.status_code, 201, internal.text)
+    public_reply = support_client.post(
+      f"/api/tickets/{ticket_id}/comments",
+      json={"body": "We are investigating the printer issue.", "internal": False},
+      headers={"X-CSRF-Token": support_csrf},
+    )
+    self.assertEqual(public_reply.status_code, 201, public_reply.text)
     current_ticket = next(item for item in support_client.get("/api/tickets").json() if item["id"] == ticket_id)
     resolved = support_client.patch(
       f"/api/tickets/{ticket_id}",
@@ -628,7 +634,11 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(requester_view.status_code, 200, requester_view.text)
     visible_ticket = next(item for item in requester_view.json()["tickets"] if item["id"] == ticket_id)
     self.assertEqual(visible_ticket["status"], "Resolved")
-    self.assertEqual([item["body"] for item in visible_ticket["comments"]], ["Printer display shows an offline warning."])
+    self.assertEqual(
+      [item["body"] for item in visible_ticket["comments"]],
+      ["Printer display shows an offline warning.", "We are investigating the printer issue."],
+    )
+    self.assertNotIn("Added internal note", [item["action"] for item in visible_ticket["history"]])
     self.assertEqual(len(visible_ticket["attachments"]), 1)
     download = self.client.get(f"/api/tickets/{ticket_id}/attachments/{attachment.json()['id']}")
     self.assertEqual(download.status_code, 200, download.text)

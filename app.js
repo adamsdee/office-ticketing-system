@@ -1283,8 +1283,11 @@ function renderTicketDetail() {
   const requesterControls = canReopenTicket(ticket)
     ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket data-tooltip="Reopen this resolved ticket within the 24-hour confirmation window.">Reopen Ticket</button></div>`
     : "";
-  const commentButton = canCommentOnTicket(ticket)
-    ? `<button class="secondary-action" type="button" data-comment data-tooltip="Add a comment to this ticket.">Add Comment</button>`
+  const commentButtons = canCommentOnTicket(ticket)
+    ? `<div class="detail-actions">
+        <button class="secondary-action" type="button" data-comment data-tooltip="Post a reply that the requester can read.">Reply to Requester</button>
+        ${canWorkTickets() ? `<button class="quiet-action" type="button" data-internal-note data-tooltip="Add a private note visible only to support staff.">Add Internal Note</button>` : ""}
+      </div>`
     : "";
   const attachmentUpload = attachmentsEnabled && canCommentOnTicket(ticket)
     ? `<input class="is-hidden" type="file" data-attachment-file accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.xlsx" />
@@ -1317,7 +1320,7 @@ function renderTicketDetail() {
           .map((comment) => `<p><strong>${escapeHtml(personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(comment.at)}${comment.internal ? " | internal" : ""}</span></p>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
-      ${commentButton || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
+      ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
     ${attachmentsEnabled ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
@@ -1339,7 +1342,8 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-pause-timer]")?.addEventListener("click", () => pauseTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
-  byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id));
+  byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id, false));
+  byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => addComment(ticket.id, true));
   byId("ticketDetail").querySelector("[data-attachment-upload]")?.addEventListener("click", () => byId("ticketDetail").querySelector("[data-attachment-file]").click());
   byId("ticketDetail").querySelector("[data-attachment-file]")?.addEventListener("change", (event) => uploadAttachment(ticket.id, event.target.files[0]));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
@@ -1445,14 +1449,15 @@ async function assignTicketToUser(ticketId) {
   }
 }
 
-async function addComment(ticketId) {
+async function addComment(ticketId, internal = false) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canCommentOnTicket(ticket)) return notify("You cannot comment on this ticket.");
-  const body = prompt("Add a comment for this ticket");
+  if (internal && !canWorkTickets()) return notify("Internal notes require support access.");
+  const body = prompt(internal ? "Add a private internal note" : "Write a reply visible to the requester");
   if (!body) return;
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/comments`, {
-      method: "POST", body: JSON.stringify({ body, internal: canWorkTickets() }),
+      method: "POST", body: JSON.stringify({ body, internal }),
     });
     await hydrateFromBackend();
   } catch (error) {

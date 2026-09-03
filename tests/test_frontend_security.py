@@ -42,6 +42,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("syncTimer = null", self.javascript)
     self.assertIn('syncCursor = ""', self.javascript)
 
+  def test_support_comments_distinguish_public_replies_from_internal_notes(self):
+    self.assertIn(">Reply to Requester</button>", self.javascript)
+    self.assertIn(">Add Internal Note</button>", self.javascript)
+    self.assertIn("addComment(ticket.id, false)", self.javascript)
+    self.assertIn("addComment(ticket.id, true)", self.javascript)
+    self.assertIn("JSON.stringify({ body, internal })", self.javascript)
+    self.assertNotIn("JSON.stringify({ body, internal: canWorkTickets() })", self.javascript)
+
   def test_user_archive_and_delete_controls_are_state_aware(self):
     self.assertIn('data-toggle-user-archive=', self.javascript)
     self.assertIn('person.archived ? "Unarchive" : "Archive"', self.javascript)
