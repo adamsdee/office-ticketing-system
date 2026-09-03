@@ -49,6 +49,8 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("addComment(ticket.id, true)", self.javascript)
     self.assertIn("JSON.stringify({ body, internal })", self.javascript)
     self.assertNotIn("JSON.stringify({ body, internal: canWorkTickets() })", self.javascript)
+    self.assertIn("comment.authorName || personName(comment.authorId)", self.javascript)
+    self.assertIn("item.actorName || personName(item.actorId)", self.javascript)
 
   def test_user_archive_and_delete_controls_are_state_aware(self):
     self.assertIn('data-toggle-user-archive=', self.javascript)

@@ -638,6 +638,10 @@ class ProductionApiTests(unittest.TestCase):
       [item["body"] for item in visible_ticket["comments"]],
       ["Printer display shows an offline warning.", "We are investigating the printer issue."],
     )
+    self.assertEqual(
+      [item["authorName"] for item in visible_ticket["comments"]],
+      ["User One", "Admin User"],
+    )
     self.assertNotIn("Added internal note", [item["action"] for item in visible_ticket["history"]])
     self.assertEqual(len(visible_ticket["attachments"]), 1)
     download = self.client.get(f"/api/tickets/{ticket_id}/attachments/{attachment.json()['id']}")

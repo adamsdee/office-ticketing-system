@@ -1317,7 +1317,7 @@ function renderTicketDetail() {
       <h2>Comments</h2>
       ${
         ticket.comments
-          .map((comment) => `<p><strong>${escapeHtml(personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(comment.at)}${comment.internal ? " | internal" : ""}</span></p>`)
+          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(comment.at)}${comment.internal ? " | internal" : ""}</span></p>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
@@ -1331,7 +1331,7 @@ function renderTicketDetail() {
         <h2>History</h2>
         <button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button>
       </div>
-      ${ticket.history.slice(-4).map((item) => `<p class="meta">${escapeHtml(item.at)} | ${escapeHtml(personName(item.actorId))} | ${escapeHtml(item.action)}</p>`).join("")}
+      ${ticket.history.slice(-4).map((item) => `<p class="meta">${escapeHtml(item.at)} | ${escapeHtml(item.actorName || personName(item.actorId))} | ${escapeHtml(item.action)}</p>`).join("")}
     </div>
   </div>`;
   byId("ticketDetail").querySelectorAll("[data-status]").forEach((button) => {

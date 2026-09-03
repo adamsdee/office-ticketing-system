@@ -355,6 +355,11 @@ def client_user(user: User) -> dict:
   }
 
 
+def user_display_name(db: Session, user_id: str | None) -> str:
+  user = db.get(User, user_id) if user_id else None
+  return f"{user.first_name} {user.last_name}" if user else "Former user"
+
+
 def client_asset(item: Asset) -> dict:
   return {
     "id": item.id, "device": item.device, "brandModel": item.brand_model, "serialNumber": item.serial_number,
@@ -401,7 +406,7 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
   result = ticket_dict(ticket)
   result["comments"] = [{
     "id": item.id, "authorId": item.author_id, "body": item.body, "internal": item.internal,
-    "at": item.created_at.isoformat(),
+    "authorName": user_display_name(db, item.author_id), "at": item.created_at.isoformat(),
   } for item in db.scalars(select(TicketComment).where(
     TicketComment.ticket_id == ticket.id,
     (TicketComment.internal.is_(False)) if actor.role == "user" else True,
@@ -410,7 +415,8 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
   if actor.role == "user":
     history_query = history_query.where(TicketHistory.action != "Added internal note")
   result["history"] = [{
-    "id": item.id, "actorId": item.actor_id, "action": item.action, "at": item.created_at.isoformat(),
+    "id": item.id, "actorId": item.actor_id, "actorName": user_display_name(db, item.actor_id),
+    "action": item.action, "at": item.created_at.isoformat(),
   } for item in db.scalars(history_query.order_by(TicketHistory.created_at))]
   result["attachments"] = [{
     "id": item.id, "name": item.original_name, "contentType": item.content_type,
@@ -594,7 +600,11 @@ def add_comment(ticket_id: str, payload: CommentCreate, request: Request, user: 
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Added internal note" if payload.internal else "Added comment", details={"comment_id": comment.id}))
   record_audit(db, request, user, "ticket.comment_created", "ticket", ticket.id, after={"comment_id": comment.id, "internal": payload.internal})
   db.commit()
-  return {"id": comment.id, "ticketId": ticket.id, "authorId": user.id, "body": comment.body, "internal": comment.internal, "createdAt": comment.created_at.isoformat()}
+  return {
+    "id": comment.id, "ticketId": ticket.id, "authorId": user.id,
+    "authorName": user_display_name(db, user.id), "body": comment.body,
+    "internal": comment.internal, "createdAt": comment.created_at.isoformat(),
+  }
 
 
 @app.post("/api/tickets/{ticket_id}/attachments", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
