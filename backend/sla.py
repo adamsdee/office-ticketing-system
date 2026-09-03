@@ -76,7 +76,8 @@ def process_sla(db: Session, *, owner: str | None = None) -> dict[str, int]:
       ticket.status = "Closed"
       ticket.closed_at = now
       db.add(TicketHistory(ticket_id=ticket.id, actor_id=None, action="Auto-closed after 24-hour requester confirmation window", details={"source": "sla_job"}))
-      ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket.id} was closed", ticket.title, ticket.id)
+      if ticket.requester_id:
+        ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket.id} was closed", ticket.title, ticket.id)
       counts["closed_tickets"] += 1
     db.commit()
     return counts

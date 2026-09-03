@@ -1,6 +1,13 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+
+def required_text(value: str) -> str:
+  value = value.strip()
+  if not value:
+    raise ValueError("Field cannot be blank")
+  return value
 
 
 class LoginRequest(BaseModel):
@@ -44,7 +51,7 @@ class TicketCreate(BaseModel):
   @field_validator("title", "description", "category", "priority", "impact", "urgency", "channel", "team")
   @classmethod
   def strip_text(cls, value: str) -> str:
-    return value.strip()
+    return required_text(value)
 
 
 class TicketUpdate(BaseModel):
@@ -57,6 +64,11 @@ class TicketUpdate(BaseModel):
 class CommentCreate(BaseModel):
   body: str = Field(min_length=1, max_length=10_000)
   internal: bool = False
+
+  @field_validator("body")
+  @classmethod
+  def strip_body(cls, value: str) -> str:
+    return required_text(value)
 
 
 class TicketAction(BaseModel):
@@ -82,25 +94,35 @@ class UserCreate(BaseModel):
   username: str = Field(min_length=2, max_length=80)
   first_name: str = Field(min_length=1, max_length=100)
   last_name: str = Field(min_length=1, max_length=100)
-  email: str = Field(min_length=3, max_length=320)
+  email: EmailStr
   role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
   temporary_password: str = Field(min_length=6, max_length=1024)
 
+  @field_validator("username", "first_name", "last_name", "email", "department", "team")
+  @classmethod
+  def strip_required_fields(cls, value: str) -> str:
+    return required_text(value)
+
 
 class UserUpdate(BaseModel):
   version: int = Field(ge=1)
   first_name: str | None = Field(default=None, min_length=1, max_length=100)
   last_name: str | None = Field(default=None, min_length=1, max_length=100)
-  email: str | None = Field(default=None, min_length=3, max_length=320)
+  email: EmailStr | None = None
   role: str | None = Field(default=None, pattern="^(super_admin|admin|team_lead|user)$")
   department: str | None = Field(default=None, max_length=120)
   team: str | None = Field(default=None, max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
   active: bool | None = None
   archived: bool | None = None
+
+  @field_validator("first_name", "last_name", "email")
+  @classmethod
+  def strip_optional_required_fields(cls, value: str | None) -> str | None:
+    return required_text(value) if value is not None else None
 
 
 class AdminPasswordReset(BaseModel):
@@ -120,6 +142,11 @@ class AssetCreate(BaseModel):
   assigned_date: date
   returned_date: date | None = None
 
+  @field_validator("device", "brand_model", "serial_number", "operating_system", "assigned_user_id")
+  @classmethod
+  def strip_required_fields(cls, value: str) -> str:
+    return required_text(value)
+
   @model_validator(mode="after")
   def require_returned_date_when_unassigned(self):
     if self.status == "unassigned" and self.returned_date is None:
@@ -138,6 +165,11 @@ class ArticleCreate(BaseModel):
   content: str = Field(min_length=1, max_length=100_000)
   published: bool = True
 
+  @field_validator("title", "category", "visibility", "content")
+  @classmethod
+  def strip_required_fields(cls, value: str) -> str:
+    return required_text(value)
+
 
 class ArticleUpdate(ArticleCreate):
   version: int = Field(ge=1)
@@ -147,14 +179,34 @@ class LookupCreate(BaseModel):
   kind: str = Field(pattern="^[a-z][a-z0-9_]{0,79}$")
   value: str = Field(min_length=1, max_length=160)
 
+  @field_validator("value")
+  @classmethod
+  def strip_value(cls, value: str) -> str:
+    return required_text(value)
+
 
 class LookupUpdate(BaseModel):
   value: str = Field(min_length=1, max_length=160)
+
+  @field_validator("value")
+  @classmethod
+  def strip_value(cls, value: str) -> str:
+    return required_text(value)
 
 
 class LookupListCreate(BaseModel):
   name: str = Field(min_length=1, max_length=80)
   initial_value: str | None = Field(default=None, max_length=160)
+
+  @field_validator("name")
+  @classmethod
+  def strip_name(cls, value: str) -> str:
+    return required_text(value)
+
+  @field_validator("initial_value")
+  @classmethod
+  def strip_initial_value(cls, value: str | None) -> str | None:
+    return required_text(value) if value is not None else None
 
 
 class SettingUpdate(BaseModel):
@@ -174,13 +226,18 @@ class BulkUserRow(BaseModel):
   username: str = Field(min_length=2, max_length=80)
   first_name: str = Field(min_length=1, max_length=100)
   last_name: str = Field(min_length=1, max_length=100)
-  email: str = Field(min_length=3, max_length=320)
+  email: EmailStr
   role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
   temporary_password: str | None = Field(default=None, min_length=6, max_length=1024)
   expected_version: int = Field(default=0, ge=0)
+
+  @field_validator("username", "first_name", "last_name", "email", "department", "team")
+  @classmethod
+  def strip_required_fields(cls, value: str) -> str:
+    return required_text(value)
 
 
 class BulkUserRequest(BaseModel):

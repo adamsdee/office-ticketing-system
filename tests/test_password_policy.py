@@ -12,7 +12,7 @@ class PasswordPolicyTests(unittest.TestCase):
     change = PasswordChange(current_password="old", new_password="abcde1")
     self.assertEqual(change.new_password, "abcde1")
     created = UserCreate(
-      username="sample", first_name="Sample", last_name="User", email="sample@example.test",
+      username="sample", first_name="Sample", last_name="User", email="sample@example.com",
       role="user", temporary_password="abcde1",
     )
     self.assertEqual(created.temporary_password, "abcde1")

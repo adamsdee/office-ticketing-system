@@ -3,7 +3,7 @@ from ipaddress import ip_network
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import EmailStr, Field
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
   smtp_port: int = 587
   smtp_username: str | None = None
   smtp_password: str | None = None
-  smtp_from_email: str | None = None
+  smtp_from_email: EmailStr | None = None
   smtp_from_name: str = "BuyBetter Service Desk"
   smtp_use_tls: bool = True
   metrics_token: str | None = None

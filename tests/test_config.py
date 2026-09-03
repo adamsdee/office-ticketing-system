@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -15,7 +16,7 @@ class ProductionConfigTests(unittest.TestCase):
       "metrics_token": "m" * 32,
       "allowed_hosts": ["support.example.test"],
       "smtp_host": "smtp.example.test",
-      "smtp_from_email": "support@example.test",
+      "smtp_from_email": "support@example.com",
     }
 
   def test_production_attachments_require_malware_scanner(self):
@@ -50,11 +51,26 @@ class ProductionConfigTests(unittest.TestCase):
     with self.assertRaisesRegex(ValidationError, "must be set together"):
       Settings(**values, attachments_enabled=False)
 
+  def test_production_rejects_invalid_sender_email(self):
+    values = self.production_values()
+    values["smtp_from_email"] = "not-an-email"
+    with self.assertRaises(ValidationError):
+      Settings(**values, attachments_enabled=False)
+
   def test_trusted_proxies_must_be_ip_networks(self):
     values = self.production_values()
     values["trusted_proxy_ips"] = ["proxy.internal"]
     with self.assertRaisesRegex(ValidationError, "IP addresses or CIDRs"):
       Settings(**values, attachments_enabled=False)
+
+  def test_compose_passes_every_required_production_setting(self):
+    compose = (Path(__file__).resolve().parent.parent / "compose.yml").read_text(encoding="utf-8")
+    for name in (
+      "BUYBETTER_DATABASE_URL", "BUYBETTER_PUBLIC_BASE_URL", "BUYBETTER_ALLOWED_HOSTS",
+      "BUYBETTER_SECURE_COOKIES", "BUYBETTER_METRICS_TOKEN", "BUYBETTER_SMTP_HOST",
+      "BUYBETTER_SMTP_FROM_EMAIL", "BUYBETTER_ATTACHMENTS_ENABLED",
+    ):
+      self.assertIn(f"{name}:", compose)
 
 
 if __name__ == "__main__":

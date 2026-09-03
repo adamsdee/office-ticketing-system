@@ -190,6 +190,21 @@ class ProductionApiTests(unittest.TestCase):
     response = self.client.post("/api/tickets", json=payload, headers={"X-CSRF-Token": csrf})
     self.assertEqual(response.status_code, 422)
 
+  def test_whitespace_only_ticket_content_and_comments_are_rejected(self):
+    csrf = self.login()
+    ticket = {
+      "title": "   ", "description": "Valid description", "category": "General",
+      "priority": "Medium", "impact": "Medium", "urgency": "Medium",
+      "channel": "Portal", "team": "Finance",
+    }
+    response = self.client.post("/api/tickets", json=ticket, headers={"X-CSRF-Token": csrf})
+    self.assertEqual(response.status_code, 422)
+    comment = self.client.post(
+      "/api/tickets/TK-ONE/comments", json={"body": "   ", "internal": False},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(comment.status_code, 422)
+
   def test_ticket_cannot_be_assigned_to_regular_user(self):
     csrf = self.login("admin", "SecureAdmin123!")
     response = self.client.patch(
@@ -232,9 +247,22 @@ class ProductionApiTests(unittest.TestCase):
     response = self.client.post(
       "/api/users",
       json={
-        "username": "report", "first_name": "Direct", "last_name": "Report", "email": "report@example.test",
+        "username": "report", "first_name": "Direct", "last_name": "Report", "email": "report@example.com",
         "role": "user", "department": "Finance", "team": "Finance", "lead_id": "U-ONE",
         "temporary_password": "Temporary123!",
+      },
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 422)
+
+  def test_user_creation_rejects_invalid_email(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.post(
+      "/api/users",
+      json={
+        "username": "invalid-email", "first_name": "Invalid", "last_name": "Email",
+        "email": "not-an-email", "role": "user", "department": "Finance", "team": "Finance",
+        "lead_id": None, "temporary_password": "Temporary123!",
       },
       headers={"X-CSRF-Token": csrf},
     )
@@ -405,7 +433,7 @@ class ProductionApiTests(unittest.TestCase):
     response = self.client.post(
       "/api/users",
       json={
-        "username": "newuser", "first_name": "New", "last_name": "User", "email": "new@example.test",
+        "username": "newuser", "first_name": "New", "last_name": "User", "email": "new@example.com",
         "role": "user", "department": "Finance", "team": "Finance", "temporary_password": "Temporary123!",
       },
       headers={"X-CSRF-Token": csrf},
@@ -564,6 +592,17 @@ class ProductionApiTests(unittest.TestCase):
       self.assertEqual(result["closed_tickets"], 1)
       self.assertEqual(db.get(Ticket, "TK-ONE").status, "Closed")
 
+  def test_sla_job_closes_ticket_after_requester_account_is_deleted(self):
+    with self.session_factory.begin() as db:
+      ticket = db.get(Ticket, "TK-ONE")
+      ticket.requester_id = None
+      ticket.status = "Resolved"
+      ticket.resolved_at = utcnow() - timedelta(hours=25)
+    with self.session_factory() as db:
+      result = process_sla(db)
+      self.assertEqual(result["closed_tickets"], 1)
+      self.assertEqual(db.get(Ticket, "TK-ONE").status, "Closed")
+
   def test_critical_ticket_lifecycle_acceptance(self):
     requester_csrf = self.login()
     created = self.client.post(
@@ -684,7 +723,7 @@ class ProductionApiTests(unittest.TestCase):
   def test_user_bulk_import_requires_password_for_new_account(self):
     csrf = self.login("admin", "SecureAdmin123!")
     row = {
-      "username": "bulkuser", "first_name": "Bulk", "last_name": "User", "email": "bulk@example.test",
+      "username": "bulkuser", "first_name": "Bulk", "last_name": "User", "email": "bulk@example.com",
       "role": "user", "department": "Finance", "team": "Finance",
     }
     rejected = self.client.post("/api/imports/users", json={"rows": [row], "commit": False}, headers={"X-CSRF-Token": csrf})
