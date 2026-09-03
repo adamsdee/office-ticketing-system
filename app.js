@@ -729,6 +729,9 @@ function applyBootstrap(payload) {
 
 function bindEvents() {
   byId("loginButton").addEventListener("click", login);
+  byId("showLoginPassword").addEventListener("change", () => {
+    byId("loginPassword").type = byId("showLoginPassword").checked ? "text" : "password";
+  });
   byId("loginPassword").addEventListener("keydown", (event) => {
     if (event.key === "Enter") login();
   });
@@ -937,6 +940,8 @@ function showLogin() {
   notificationsInitialized = false;
   lastNotificationCount = 0;
   byId("loginScreen").classList.remove("is-hidden");
+  byId("loginPassword").type = "password";
+  byId("showLoginPassword").checked = false;
   byId("appShell").classList.add("is-hidden");
 }
 

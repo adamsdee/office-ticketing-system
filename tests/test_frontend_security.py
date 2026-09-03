@@ -62,6 +62,11 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('byId("userPassword").type = byId("showUserPassword").checked ? "text" : "password"', self.javascript)
     self.assertIn('byId("showUserPassword").checked = false', self.javascript)
 
+  def test_login_password_has_visibility_control(self):
+    self.assertIn('id="showLoginPassword" type="checkbox"', self.html)
+    self.assertIn('byId("loginPassword").type = byId("showLoginPassword").checked ? "text" : "password"', self.javascript)
+    self.assertIn('byId("showLoginPassword").checked = false', self.javascript)
+
   def test_create_user_password_criteria_are_inline_and_live(self):
     self.assertIn('id="userPasswordCriteria" class="password-criteria" aria-live="polite"', self.html)
     self.assertIn("function userPasswordMeetsCriteria(password)", self.javascript)
