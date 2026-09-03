@@ -36,6 +36,12 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("syncInFlight = false", self.javascript)
     self.assertNotIn("setInterval(fetchRealtimeUpdates, 15000)", self.javascript)
 
+  def test_login_screen_stops_stale_background_sync(self):
+    self.assertIn("function stopRealtimeSync()", self.javascript)
+    self.assertRegex(self.javascript, r"function showLogin\(\) \{\s*stopRealtimeSync\(\);")
+    self.assertIn("syncTimer = null", self.javascript)
+    self.assertIn('syncCursor = ""', self.javascript)
+
   def test_user_archive_and_delete_controls_are_state_aware(self):
     self.assertIn('data-toggle-user-archive=', self.javascript)
     self.assertIn('person.archived ? "Unarchive" : "Archive"', self.javascript)

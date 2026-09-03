@@ -633,6 +633,13 @@ function startRealtimeSync() {
   syncTimer = setInterval(fetchRealtimeUpdates, SYNC_INTERVAL_MS);
 }
 
+function stopRealtimeSync() {
+  if (syncTimer) clearInterval(syncTimer);
+  syncTimer = null;
+  syncCursor = "";
+  syncInFlight = false;
+}
+
 async function fetchRealtimeUpdates() {
   if (!backendAvailable || syncInFlight || !syncCursor) return;
   syncInFlight = true;
@@ -952,6 +959,7 @@ async function changeRequiredPassword() {
 }
 
 function showLogin() {
+  stopRealtimeSync();
   stopClock();
   notificationsInitialized = false;
   lastNotificationCount = 0;
