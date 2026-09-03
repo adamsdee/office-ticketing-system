@@ -103,6 +103,10 @@ class UserUpdate(BaseModel):
   archived: bool | None = None
 
 
+class AdminPasswordReset(BaseModel):
+  temporary_password: str = Field(min_length=6, max_length=1024)
+
+
 class AssetCreate(BaseModel):
   asset_tag: str | None = Field(default=None, max_length=120)
   device: str = Field(min_length=1, max_length=120)

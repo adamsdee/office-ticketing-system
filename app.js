@@ -738,6 +738,10 @@ function bindEvents() {
   byId("forgotPassword").addEventListener("click", requestPasswordReset);
   byId("logoutButton").addEventListener("click", logout);
   byId("savePasswordChange").addEventListener("click", changeRequiredPassword);
+  byId("showPasswordChange").addEventListener("change", () => {
+    const type = byId("showPasswordChange").checked ? "text" : "password";
+    ["currentPassword", "newPassword", "confirmNewPassword"].forEach((id) => { byId(id).type = type; });
+  });
   byId("newTicketTop").addEventListener("click", openTicketDialog);
   byId("resetDemo").addEventListener("click", resetDemoData);
   byId("ticketSearch").addEventListener("input", renderTickets);
@@ -879,6 +883,16 @@ async function login() {
   const username = byId("loginUsername").value.trim().toLowerCase();
   const password = byId("loginPassword").value;
   byId("loginError").textContent = "";
+  if (!username) {
+    byId("loginError").textContent = "Username is required.";
+    byId("loginUsername").focus();
+    return;
+  }
+  if (!password) {
+    byId("loginError").textContent = "Password is required.";
+    byId("loginPassword").focus();
+    return;
+  }
   try {
     const payload = await apiRequest("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
     csrfToken = payload.csrf_token;
@@ -897,6 +911,8 @@ async function login() {
       byId("currentPassword").value = "";
       byId("newPassword").value = "";
       byId("confirmNewPassword").value = "";
+      byId("showPasswordChange").checked = false;
+      ["currentPassword", "newPassword", "confirmNewPassword"].forEach((id) => { byId(id).type = "password"; });
       byId("passwordChangeError").textContent = "";
       byId("passwordChangeDialog").showModal();
       return;
@@ -1046,7 +1062,13 @@ function apiErrorMessage(detail) {
   if (typeof detail === "string" && detail.trim()) return detail;
   if (Array.isArray(detail)) {
     const messages = detail
-      .map((item) => typeof item === "string" ? item : item?.msg)
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const field = item?.loc?.at?.(-1);
+        if (field === "password" && item?.type === "string_too_short") return "Password is required.";
+        const label = typeof field === "string" ? `${titleCase(field.replaceAll("_", " "))}: ` : "";
+        return item?.msg ? `${label}${item.msg}` : "";
+      })
       .filter(Boolean);
     if (messages.length) return messages.join(" ");
   }
@@ -2313,8 +2335,9 @@ function openUserDialog() {
   byId("userPassword").value = "";
   byId("userPassword").type = "password";
   byId("showUserPassword").checked = false;
-  byId("userPasswordField").hidden = Boolean(person);
-  byId("showUserPasswordField").hidden = Boolean(person);
+  byId("userPasswordField").hidden = false;
+  byId("showUserPasswordField").hidden = false;
+  byId("userPasswordLabel").textContent = person ? "New temporary password (optional)" : "Password";
   updateUserPasswordCriteria();
   byId("userRole").value = person ? roles[person.role].label : roles.user.label;
   byId("userTeam").value = person?.team || state.lookups.team[0];
@@ -2333,19 +2356,23 @@ function userPasswordMeetsCriteria(password) {
 function updateUserPasswordCriteria(showInvalid = false) {
   const password = byId("userPassword").value;
   const criteria = byId("userPasswordCriteria");
+  const blankAllowed = Boolean(state.editingUserId) && !password;
   const valid = userPasswordMeetsCriteria(password);
   criteria.classList.toggle("is-valid", valid);
-  criteria.classList.toggle("is-invalid", showInvalid && !valid);
-  criteria.textContent = valid
+  criteria.classList.toggle("is-invalid", showInvalid && !valid && !blankAllowed);
+  criteria.textContent = blankAllowed
+    ? "Leave blank to keep the current password. Enter a value to issue a temporary password."
+    : valid
     ? "Password criteria met: at least 6 characters with at least one number."
     : "Password must be at least 6 characters and include at least one number.";
-  return valid;
+  return blankAllowed || valid;
 }
 
 async function saveUserProfile() {
   const roleKey = roleKeyFromLabel(byId("userRole").value);
   if (currentRole() === "admin" && roleKey === "super_admin") return notify("Admin cannot create or edit Super Admin profiles.");
   const existingPerson = state.people.find((person) => person.id === state.editingUserId);
+  const temporaryPassword = byId("userPassword").value;
   const username = byId("userUsername").value.trim().toLowerCase();
   if (!byId("userFirstName").value.trim() || !byId("userLastName").value.trim() || !username) return notify("First name, last name, and username are required.");
   const duplicate = state.people.find((person) => person.username === username && person.id !== state.editingUserId);
@@ -2363,7 +2390,7 @@ async function saveUserProfile() {
     active: existingPerson ? existingPerson.active !== false : true,
     archived: existingPerson ? existingPerson.archived === true : false,
   };
-  if (!existingPerson && !updateUserPasswordCriteria(true)) {
+  if ((!existingPerson || temporaryPassword) && !updateUserPasswordCriteria(true)) {
     byId("userPassword").focus();
     return;
   }
@@ -2372,8 +2399,14 @@ async function saveUserProfile() {
       method: existingPerson ? "PATCH" : "POST",
       body: JSON.stringify(existingPerson
         ? { ...data, username: undefined, version: existingPerson.version }
-        : { ...data, temporary_password: byId("userPassword").value }),
+        : { ...data, temporary_password: temporaryPassword }),
     });
+    if (existingPerson && temporaryPassword) {
+      await apiRequest(`/api/users/${encodeURIComponent(existingPerson.id)}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ temporary_password: temporaryPassword }),
+      });
+    }
   } catch (error) {
     return notify(error.message);
   }

@@ -21,9 +21,9 @@ from .attachments import content_hash, scan_attachment, validate_attachment
 from .auth import authenticate, client_ip, enforce_rate_limit, get_active_user, get_current_session, get_current_user, require_csrf
 from .config import ROOT, Settings, get_settings
 from .database import Base, engine, get_db
-from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketAttachment, TicketComment, TicketHistory, User, new_id, utcnow
+from .models import AppSetting, Asset, AssetHistory, AuditEvent, EmailOutbox, KnowledgeArticle, LoginAttempt, LookupValue, Notification, PasswordResetToken, SessionToken, Ticket, TicketAttachment, TicketComment, TicketHistory, User, new_id, utcnow
 from .permissions import MANAGER_ROLES, can_manage_user, can_view_ticket, require_roles
-from .schemas import ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, LookupListCreate, LookupUpdate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
+from .schemas import AdminPasswordReset, ArticleCreate, ArticleUpdate, AssetCreate, AssetUpdate, BulkAssetRequest, BulkUserRequest, CommentCreate, HealthResponse, LoginRequest, LoginResponse, LookupCreate, LookupListCreate, LookupUpdate, PasswordChange, PasswordResetComplete, PasswordResetRequest, SettingUpdate, TicketAction, TicketCreate, TicketUpdate, UserCreate, UserSummary, UserUpdate
 from .security import expires_in, hash_password, new_secret, token_hash, verify_password
 from .sla import ensure_notification, queue_email
 from .logging_config import configure_logging
@@ -809,6 +809,26 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, actor: User
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User was updated by another administrator") from exc
   db.refresh(target)
   return target
+
+
+@app.post("/api/users/{user_id}/reset-password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def admin_reset_user_password(user_id: str, payload: AdminPasswordReset, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  target = db.get(User, user_id)
+  if not target or not can_manage_user(actor, target):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+  if target.archived or not target.active:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Unarchive this account before resetting its password")
+  try:
+    target.password_hash = hash_password(payload.temporary_password)
+  except ValueError as exc:
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+  target.password_changed_at = utcnow()
+  target.must_change_password = True
+  db.query(SessionToken).filter(SessionToken.user_id == target.id, SessionToken.revoked_at.is_(None)).update({"revoked_at": utcnow()})
+  db.execute(sa_delete(LoginAttempt).where(LoginAttempt.identity == target.username.casefold()))
+  record_audit(db, request, actor, "user.password_reset", "user", target.id, after={"must_change_password": True})
+  db.commit()
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])

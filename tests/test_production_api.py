@@ -206,6 +206,27 @@ class ProductionApiTests(unittest.TestCase):
     with self.session_factory() as db:
       self.assertTrue(db.get(User, "U-SUPER").active)
 
+  def test_admin_can_issue_a_temporary_password_and_force_change(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    response = self.client.post(
+      "/api/users/U-TWO/reset-password",
+      json={"temporary_password": "Replacement789!"},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 204, response.text)
+    self.client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+
+    old_login = self.client.post("/api/auth/login", json={"username": "usertwo", "password": "SecureUser456!"})
+    self.assertEqual(old_login.status_code, 401)
+    new_login = self.client.post("/api/auth/login", json={"username": "usertwo", "password": "Replacement789!"})
+    self.assertEqual(new_login.status_code, 200, new_login.text)
+    self.assertTrue(new_login.json()["user"]["must_change_password"])
+    with self.session_factory() as db:
+      self.assertEqual(db.scalar(select(func.count(LoginAttempt.id)).where(LoginAttempt.identity == "usertwo")), 2)
+      event = db.scalar(select(AuditEvent).where(AuditEvent.action == "user.password_reset"))
+      self.assertEqual(event.entity_id, "U-TWO")
+      self.assertNotIn("Replacement789!", repr(event.after))
+
   def test_team_lead_relationship_requires_active_team_lead(self):
     csrf = self.login("admin", "SecureAdmin123!")
     response = self.client.post(

@@ -66,6 +66,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('id="showLoginPassword" type="checkbox"', self.html)
     self.assertIn('byId("loginPassword").type = byId("showLoginPassword").checked ? "text" : "password"', self.javascript)
     self.assertIn('byId("showLoginPassword").checked = false', self.javascript)
+    self.assertIn('byId("loginError").textContent = "Password is required."', self.javascript)
+
+  def test_all_password_workflows_have_safe_controls(self):
+    self.assertIn('id="showPasswordChange" type="checkbox"', self.html)
+    self.assertIn('id="userPasswordLabel"', self.html)
+    self.assertIn('"New temporary password (optional)"', self.javascript)
+    self.assertIn('"Leave blank to keep the current password.', self.javascript)
+    self.assertIn('/reset-password`', self.javascript)
+    self.assertIn('JSON.stringify({ temporary_password: temporaryPassword })', self.javascript)
 
   def test_create_user_password_criteria_are_inline_and_live(self):
     self.assertIn('id="userPasswordCriteria" class="password-criteria" aria-live="polite"', self.html)
