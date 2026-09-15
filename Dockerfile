@@ -25,4 +25,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"
 
-CMD ["python", "-m", "backend"]
+# Apply committed database migrations before starting the web process. Keeping
+# this in the image avoids platform-specific parsing of chained commands.
+CMD ["/bin/sh", "-c", "alembic upgrade head && exec python -m backend"]
