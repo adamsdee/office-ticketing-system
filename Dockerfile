@@ -27,4 +27,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 # Apply committed database migrations before starting the web process. Keeping
 # this in the image avoids platform-specific parsing of chained commands.
-CMD ["/bin/sh", "-c", "alembic upgrade head && exec python -m backend"]
+CMD ["/bin/sh", "-c", "alembic upgrade head && if [ -n \"$BUYBETTER_TEST_USERS_PASSWORD\" ]; then python -m scripts.seed_test_users; fi && exec python -m backend"]
