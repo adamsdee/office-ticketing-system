@@ -109,7 +109,7 @@ def main() -> None:
   if created:
     print("Created temporary test users: " + ", ".join(created))
   else:
-    print("Temporary test users already exist; passwords verified")
+    print("Temporary test users ready: super.admin, admin.user, team.lead, standard.user")
 
 
 if __name__ == "__main__":

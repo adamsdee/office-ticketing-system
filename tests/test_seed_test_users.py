@@ -4,6 +4,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from backend.database import Base
+from backend.auth import authenticate
 from backend.models import User
 from backend.security import verify_password
 from scripts.seed_test_users import seed_test_users
@@ -30,6 +31,13 @@ class SeedTestUsersTests(unittest.TestCase):
       self.assertEqual(seed_test_users(db, "different1"), [])
       db.refresh(standard_user)
       self.assertTrue(verify_password("different1", standard_user.password_hash))
+
+  def test_seeded_accounts_can_authenticate_with_shared_password(self):
+    with Session(self.engine) as db:
+      seed_test_users(db, "Buybetter@1")
+      for username in ("super.admin", "admin.user", "team.lead", "standard.user"):
+        with self.subTest(username=username):
+          self.assertIsNotNone(authenticate(db, username, "Buybetter@1", f"192.0.2.{len(username)}"))
 
 
 if __name__ == "__main__":
