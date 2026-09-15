@@ -28,7 +28,8 @@ class SeedTestUsersTests(unittest.TestCase):
       team_lead = next(user for user in users if user.username == "team.lead")
       self.assertEqual(standard_user.lead_id, team_lead.id)
       self.assertEqual(seed_test_users(db, "different1"), [])
-      self.assertTrue(verify_password(r"Buybetter\@1", standard_user.password_hash))
+      db.refresh(standard_user)
+      self.assertTrue(verify_password("different1", standard_user.password_hash))
 
 
 if __name__ == "__main__":

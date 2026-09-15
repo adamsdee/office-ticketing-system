@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import AuditEvent, User
-from backend.security import hash_password
+from backend.security import hash_password, validate_password, verify_password
 
 
 TEST_USERS = (
@@ -43,7 +43,9 @@ TEST_USERS = (
 
 
 def seed_test_users(db: Session, password: str) -> list[str]:
-  password_hash = hash_password(password)
+  # Validate once up front. Existing test accounts are updated only when the
+  # explicitly supplied deployment password differs from their stored hash.
+  validate_password(password)
   created: list[str] = []
   team_lead: User | None = None
 
@@ -52,7 +54,7 @@ def seed_test_users(db: Session, password: str) -> list[str]:
     if user is None:
       user = User(
         **details,
-        password_hash=password_hash,
+        password_hash=hash_password(password),
         department="IT",
         team="IT Support",
         active=True,
@@ -73,6 +75,20 @@ def seed_test_users(db: Session, password: str) -> list[str]:
         user_agent="scripts.seed_test_users",
       ))
       created.append(user.username)
+    elif not verify_password(password, user.password_hash):
+      user.password_hash = hash_password(password)
+      user.must_change_password = False
+      db.add(AuditEvent(
+        actor_id=None,
+        action="system.test_user_password_synchronized",
+        entity_type="user",
+        entity_id=user.id,
+        before=None,
+        after={"username": user.username},
+        request_id="test-user-bootstrap",
+        ip_address=None,
+        user_agent="scripts.seed_test_users",
+      ))
     if details["role"] == "team_lead":
       team_lead = user
 
@@ -93,7 +109,7 @@ def main() -> None:
   if created:
     print("Created temporary test users: " + ", ".join(created))
   else:
-    print("Temporary test users already exist; no changes made")
+    print("Temporary test users already exist; passwords verified")
 
 
 if __name__ == "__main__":
