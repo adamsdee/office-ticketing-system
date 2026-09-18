@@ -1614,6 +1614,11 @@ dialog::backdrop {
   max-width: 420px;
 }
 
+.article-content-input {
+  min-height: 240px;
+  resize: vertical;
+}
+
 .lookup-row,
 .role-row {
   display: flex;

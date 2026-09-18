@@ -356,6 +356,26 @@
       </form>
   </dialog>
 
+  <dialog id="articleDialog" aria-labelledby="articleDialogTitle">
+    <form method="dialog" class="dialog-card">
+      <div class="dialog-heading">
+        <h2 id="articleDialogTitle">New Article</h2>
+        <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+      </div>
+      <div class="form-grid">
+        <label class="wide">Article title<input id="articleTitle" maxlength="240" required /></label>
+        <label>Category<select id="articleCategory" required></select></label>
+        <label>Visibility<input id="articleVisibility" maxlength="80" placeholder="All employees" required /></label>
+        <label class="wide">Article content<textarea id="articleContent" class="article-content-input" maxlength="100000" required></textarea></label>
+      </div>
+      <p id="articleFormError" class="login-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button id="saveArticle" class="primary-action" type="button">Save Article</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="passwordChangeDialog" aria-labelledby="passwordChangeTitle">
     <form method="dialog" class="dialog-card small-dialog">
       <div class="dialog-heading">

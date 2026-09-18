@@ -810,6 +810,7 @@ function bindEvents() {
     }
   });
   byId("addArticle").addEventListener("click", createKnowledgeArticle);
+  byId("saveArticle").addEventListener("click", saveKnowledgeArticle);
   byId("knowledgeSearch").addEventListener("input", () => {
     state.knowledgeSearch = byId("knowledgeSearch").value.trim();
     renderKnowledge();
@@ -2684,13 +2685,8 @@ function handleArticleAction(action, articleId) {
   if (action === "delete") return deleteKnowledgeArticle(article);
 }
 
-async function editKnowledgeArticle(article) {
-  const title = prompt("Article title", article.title);
-  if (!title) return;
-  const category = prompt("Category", article.category) || article.category;
-  const content = prompt("Article content", article.content);
-  if (!content) return notify("Article content is required.");
-  await updateKnowledgeArticle(article, { title, category, content });
+function editKnowledgeArticle(article) {
+  return openKnowledgeArticleDialog(article);
 }
 
 async function setKnowledgeArticlePublished(article, published) {
@@ -2716,22 +2712,64 @@ async function deleteKnowledgeArticle(article) {
   } catch (error) { notify(error.message); }
 }
 
-async function createKnowledgeArticle() {
+function createKnowledgeArticle() {
   if (!canManage()) return notify("Only Super Admin and Admin can add knowledge articles.");
-  const title = prompt("Article title");
-  if (!title) return;
-  const category = prompt("Category", "General") || "General";
-  const content = prompt("Article content");
-  if (!content) return notify("Article content is required.");
+  openKnowledgeArticleDialog();
+}
+
+function openKnowledgeArticleDialog(article = null) {
+  if (!canManage()) return notify("Only Super Admin and Admin can manage knowledge articles.");
+  const dialog = byId("articleDialog");
+  const context = article ? `article-edit-${article.id}` : "article-new";
+  if (dialog.dataset.minimized === "true" && dialog.dataset.context === context) return showDialog("articleDialog", context);
+  clearDialogDraft(dialog);
+  dialog.dataset.articleId = article?.id || "";
+  byId("articleDialogTitle").textContent = article ? "Edit Article" : "New Article";
+  byId("saveArticle").textContent = article ? "Save Changes" : "Save Article";
+  const categories = [...new Set([...(state.lookups.category || []), article?.category].filter(Boolean))];
+  populateSelect("articleCategory", categories, article?.category || "General");
+  byId("articleTitle").value = article?.title || "";
+  byId("articleVisibility").value = article?.visibility || "All employees";
+  byId("articleContent").value = article?.content || "";
+  byId("articleFormError").textContent = "";
+  showDialog("articleDialog", context);
+  byId("articleTitle").focus();
+}
+
+async function saveKnowledgeArticle() {
+  if (!canManage()) return notify("Only Super Admin and Admin can manage knowledge articles.");
+  const dialog = byId("articleDialog");
+  const article = dialog.dataset.articleId ? state.articles.map(normalizeArticle).find((item) => item.id === dialog.dataset.articleId) : null;
+  const title = byId("articleTitle").value.trim();
+  const category = byId("articleCategory").value.trim();
+  const visibility = byId("articleVisibility").value.trim();
+  const content = byId("articleContent").value.trim();
+  const error = !title ? "Article title is required."
+    : title.length < 3 ? "Article title must contain at least 3 characters."
+      : !category ? "Category is required."
+        : !visibility ? "Visibility is required."
+          : !content ? "Article content is required." : "";
+  byId("articleFormError").textContent = error;
+  if (error) return;
   try {
-    await apiRequest("/api/knowledge", {
-      method: "POST",
-      body: JSON.stringify({ title, category, visibility: "All employees", content, published: true }),
-    });
+    if (article) {
+      await apiRequest(`/api/knowledge/${encodeURIComponent(article.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ title, category, visibility, content, published: article.published !== false, version: article.version }),
+      });
+    } else {
+      await apiRequest("/api/knowledge", {
+        method: "POST",
+        body: JSON.stringify({ title, category, visibility, content, published: true }),
+      });
+    }
     state.activeArticleTitle = title;
+    clearDialogDraft(dialog);
+    delete dialog.dataset.articleId;
+    dialog.close();
     await hydrateFromBackend();
   } catch (error) {
-    notify(error.message);
+    byId("articleFormError").textContent = error.message;
   }
 }
 

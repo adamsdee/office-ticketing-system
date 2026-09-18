@@ -40,7 +40,7 @@ class FrontendSecurityTests(unittest.TestCase):
 
   def test_dialogs_have_accessible_names(self):
     self.assertNotIn("<dialog id=\"ticketDialog\">", self.html)
-    for dialog_id in ("ticketDialog", "passwordChangeDialog", "userDialog", "assetDialog", "historyDialog", "lookupDialog"):
+    for dialog_id in ("ticketDialog", "articleDialog", "passwordChangeDialog", "userDialog", "assetDialog", "historyDialog", "lookupDialog"):
       marker = f'<dialog id="{dialog_id}" aria-labelledby='
       self.assertIn(marker, self.html)
 
@@ -169,6 +169,17 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('data-article-action="delete"', self.javascript)
     self.assertIn('article.published === false ? "Unarchive" : "Archive"', self.javascript)
     self.assertIn('method: "DELETE"', self.javascript)
+
+  def test_knowledge_article_create_and_edit_use_application_dialog(self):
+    self.assertIn('id="articleDialog" aria-labelledby="articleDialogTitle"', self.html)
+    for element_id in ("articleTitle", "articleCategory", "articleVisibility", "articleContent", "articleFormError", "saveArticle"):
+      self.assertIn(f'id="{element_id}"', self.html)
+    self.assertIn('byId("addArticle").addEventListener("click", createKnowledgeArticle)', self.javascript)
+    self.assertIn('byId("saveArticle").addEventListener("click", saveKnowledgeArticle)', self.javascript)
+    self.assertIn("function openKnowledgeArticleDialog(article = null)", self.javascript)
+    self.assertIn("async function saveKnowledgeArticle()", self.javascript)
+    self.assertNotIn('prompt("Article title"', self.javascript)
+    self.assertNotIn('prompt("Article content"', self.javascript)
 
 
 if __name__ == "__main__":
