@@ -19,6 +19,9 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn(".ticket-table td::before", self.css)
     self.assertIn(".ticket-detail-drawer", self.css)
     self.assertNotIn("transform: scale(", self.css)
+    self.assertIn("animation: none !important", self.css)
+    self.assertIn("transition: none !important", self.css)
+    self.assertNotRegex(self.css, r"(?m)^\s*(?:animation|transition|transform)\s*:(?!\s*none\s*!important)")
 
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [

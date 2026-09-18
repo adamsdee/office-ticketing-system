@@ -20,6 +20,16 @@
   box-sizing: border-box;
 }
 
+/* This interface intentionally uses no motion effects. All hover and focus
+   feedback must be immediate color, border, or outline changes only. */
+*,
+*::before,
+*::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
 html {
   overflow-x: hidden;
 }
@@ -429,9 +439,6 @@ h2 {
   padding: 0 14px;
   white-space: nowrap;
   box-shadow: 0 6px 14px rgba(61, 45, 137, 0.12);
-  transition:
-    box-shadow 160ms ease,
-    background-color 160ms ease;
 }
 
 .primary-action:hover,
@@ -1032,25 +1039,11 @@ h2 {
   background: #fbfcfe;
 }
 
-.metric-card,
-.activity-item,
-.person-card,
-.article-card,
-tbody tr {
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
 .queue-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
 }
 
 .queue-item:hover,
@@ -1258,7 +1251,6 @@ tbody tr.selected {
 .asset-table tbody tr.action-menu-active {
   position: relative;
   z-index: 30;
-  transform: none;
 }
 
 .asset-table-wrap.menu-open .asset-table tbody tr:not(.action-menu-active) {
@@ -1267,7 +1259,6 @@ tbody tr.selected {
 
 .asset-table-wrap.menu-open .asset-table tbody tr:not(.action-menu-active):hover {
   background: transparent;
-  transform: none;
 }
 
 .asset-table-wrap.menu-open .row-action-menu:not([open]) summary {
@@ -1540,9 +1531,6 @@ tbody tr.selected {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
 }
 
 .activity-log-item:hover,
@@ -1742,16 +1730,12 @@ dialog::backdrop {
   box-shadow: 0 10px 24px rgba(33, 22, 76, 0.22);
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, 4px);
-  transition:
-    opacity 160ms ease 2s,
-    transform 160ms ease 2s;
+  translate: -50% 0;
 }
 
 [data-tooltip]:hover::after,
 [data-tooltip]:focus-visible::after {
   opacity: 1;
-  transform: translate(-50%, 0);
 }
 
 @media (max-width: 1180px) {
