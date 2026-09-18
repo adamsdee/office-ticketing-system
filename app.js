@@ -280,6 +280,8 @@ const defaultState = {
 };
 
 let state = loadState();
+let ticketDetailOpen = false;
+let lastTicketTrigger = null;
 let clockTimer = null;
 let syncTimer = null;
 let backendAvailable = location.protocol.startsWith("http");
@@ -752,6 +754,8 @@ function bindEvents() {
   byId("newTicketTop").addEventListener("click", openTicketDialog);
   byId("resetDemo").addEventListener("click", resetDemoData);
   byId("ticketSearch").addEventListener("input", renderTickets);
+  byId("closeTicketDetail").addEventListener("click", closeTicketDetailLayer);
+  byId("ticketDetailLayer").querySelector("[data-close-ticket-detail]").addEventListener("click", closeTicketDetailLayer);
   byId("saveTicket").addEventListener("click", saveTicket);
   byId("addAsset").addEventListener("click", openCreateAssetDialog);
   byId("saveAsset").addEventListener("click", saveAsset);
@@ -800,7 +804,10 @@ function bindEvents() {
   document.addEventListener("click", closeArticleMenusFromOutside);
   window.addEventListener("scroll", () => closeOtherAssetMenus(), { capture: true, passive: true });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closePeopleDetailLayer();
+    if (event.key === "Escape") {
+      closePeopleDetailLayer();
+      closeTicketDetailLayer();
+    }
   });
   byId("addArticle").addEventListener("click", createKnowledgeArticle);
   byId("knowledgeSearch").addEventListener("input", () => {
@@ -1204,6 +1211,7 @@ function renderQueueItem(ticket) {
 
 function openTicketFromQueue(ticketId) {
   state.activeTicketId = ticketId;
+  ticketDetailOpen = true;
   state.ticketFilter = "all";
   if (byId("ticketSearch")) byId("ticketSearch").value = "";
   switchView("tickets");
@@ -1216,22 +1224,25 @@ function renderTickets() {
   const tbody = byId("ticketRows");
   tbody.innerHTML = tickets
     .map(
-      (ticket) => `<tr class="${state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ticket ${escapeAttribute(ticket.id)}">
-        <td><strong>${escapeHtml(ticket.id)}</strong><div class="meta">${escapeHtml(ticket.title)}</div></td>
-        <td>${escapeHtml(personName(ticket.requesterId))}</td>
-        <td>${escapeHtml(ticket.category)}</td>
-        <td><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>
-        <td>${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</td>
-        <td><span class="sla ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span></td>
-        <td>${escapeHtml(ticket.status)}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
+      (ticket) => `<tr class="${ticketDetailOpen && state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ticket ${escapeAttribute(ticket.id)}">
+        <td data-label="Ticket"><strong>${escapeHtml(ticket.id)}</strong><div class="meta">${escapeHtml(ticket.title)}</div></td>
+        <td data-label="Requester">${escapeHtml(personName(ticket.requesterId))}</td>
+        <td data-label="Category">${escapeHtml(ticket.category)}</td>
+        <td data-label="Priority"><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>
+        <td data-label="Assigned">${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</td>
+        <td data-label="SLA"><span class="sla ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span></td>
+        <td data-label="Status">${escapeHtml(ticket.status)}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
       </tr>`,
     )
     .join("");
   tbody.querySelectorAll("tr").forEach((row) => {
     const openRow = () => {
       state.activeTicketId = row.dataset.ticket;
+      ticketDetailOpen = true;
+      lastTicketTrigger = row;
       saveState();
       renderTickets();
+      byId("closeTicketDetail").focus();
     };
     row.addEventListener("click", openRow);
     row.addEventListener("keydown", (event) => {
@@ -1241,8 +1252,16 @@ function renderTickets() {
       }
     });
   });
-  if (!tickets.some((ticket) => ticket.id === state.activeTicketId) && tickets[0]) state.activeTicketId = tickets[0].id;
+  if (!tickets.some((ticket) => ticket.id === state.activeTicketId)) closeTicketDetailLayer(false);
   renderTicketDetail();
+}
+
+function closeTicketDetailLayer(restoreFocus = true) {
+  ticketDetailOpen = false;
+  byId("ticketDetailLayer").classList.add("is-hidden");
+  byId("ticketDetailLayer").setAttribute("aria-hidden", "true");
+  byId("ticketDetail").innerHTML = "";
+  if (restoreFocus && lastTicketTrigger?.isConnected) lastTicketTrigger.focus();
 }
 
 function renderFilters() {
@@ -1261,10 +1280,9 @@ function renderFilters() {
 
 function renderTicketDetail() {
   const ticket = visibleTickets().find((item) => item.id === state.activeTicketId);
-  if (!ticket) {
-    byId("ticketDetail").innerHTML = emptyState("Select a ticket to view details.");
-    return;
-  }
+  if (!ticket || !ticketDetailOpen) return closeTicketDetailLayer(false);
+  byId("ticketDetailLayer").classList.remove("is-hidden");
+  byId("ticketDetailLayer").setAttribute("aria-hidden", "false");
   const assignmentControls = canAssignTicket(ticket)
     ? `<div class="detail-actions">
         <label class="assignment-control" data-tooltip="${assignmentTooltip()}">Assign ticket<select id="ticketAssignee">${assigneeOptions(ticket)}</select></label>

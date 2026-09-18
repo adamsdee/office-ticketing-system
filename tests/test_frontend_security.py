@@ -8,6 +8,17 @@ class FrontendSecurityTests(unittest.TestCase):
     root = Path(__file__).resolve().parent.parent
     cls.javascript = (root / "app.js").read_text(encoding="utf-8")
     cls.html = (root / "index.html").read_text(encoding="utf-8")
+    cls.css = (root / "styles.css").read_text(encoding="utf-8")
+
+  def test_ticket_list_uses_responsive_detail_drawer_without_scale_hover(self):
+    self.assertIn('class="panel ticket-list-panel"', self.html)
+    self.assertIn('id="ticketDetailLayer" class="ticket-detail-layer is-hidden"', self.html)
+    self.assertIn('data-close-ticket-detail', self.html)
+    self.assertIn("function closeTicketDetailLayer", self.javascript)
+    self.assertIn('data-label="Ticket"', self.javascript)
+    self.assertIn(".ticket-table td::before", self.css)
+    self.assertIn(".ticket-detail-drawer", self.css)
+    self.assertNotIn("transform: scale(", self.css)
 
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [

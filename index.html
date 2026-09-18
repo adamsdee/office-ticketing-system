@@ -98,9 +98,9 @@
               <input id="ticketSearch" type="search" placeholder="Ticket, requester, category..." />
             </label>
           </div>
-          <div class="tickets-layout">
-            <section class="panel table-panel">
-              <table>
+          <div class="ticket-list-layout">
+            <section class="panel ticket-list-panel">
+              <table class="ticket-table">
                 <thead>
                   <tr>
                     <th>Ticket</th>
@@ -115,7 +115,11 @@
                 <tbody id="ticketRows"></tbody>
               </table>
             </section>
-            <aside class="panel detail-panel">
+          </div>
+          <div id="ticketDetailLayer" class="ticket-detail-layer is-hidden" aria-hidden="true">
+            <button class="ticket-detail-backdrop" type="button" data-close-ticket-detail aria-label="Close ticket details"></button>
+            <aside class="ticket-detail-drawer" role="dialog" aria-modal="true" aria-label="Ticket details">
+              <button id="closeTicketDetail" class="icon-button detail-close" type="button" aria-label="Close ticket details">x</button>
               <div id="ticketDetail"></div>
             </aside>
           </div>
