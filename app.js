@@ -1122,7 +1122,7 @@ function renderNotifications() {
           .map(
             (item) => `<button type="button" class="notification-item" data-notification-ticket="${escapeAttribute(item.id)}" role="menuitem">
               <strong>${escapeHtml(item.title)}</strong>
-              <span>${escapeHtml(item.meta)}</span>
+              <span data-notification-meta="${escapeAttribute(item.id)}">${escapeHtml(item.meta)}</span>
             </button>`,
           )
           .join("")}
@@ -1160,11 +1160,35 @@ function startClock() {
   renderClock();
   clockTimer = setInterval(() => {
     renderClock();
-    renderTickets();
-    renderDashboard();
-    renderBackend();
-    renderNotifications();
+    refreshTimeSensitiveUi();
   }, 1000);
+}
+
+function refreshTimeSensitiveUi() {
+  document.querySelectorAll("[data-ticket-countdown]").forEach((element) => {
+    const ticket = state.tickets.find((item) => item.id === element.dataset.ticketCountdown);
+    if (!ticket) return;
+    element.textContent = countdownLabel(ticket);
+    element.classList.remove("late-flag", "sla-paused", "sla-resolved", "sla-closed", "sla-running");
+    const statusClass = slaPillClass(ticket);
+    if (statusClass) element.classList.add(statusClass);
+  });
+  document.querySelectorAll("[data-notification-meta]").forEach((element) => {
+    const ticket = state.tickets.find((item) => item.id === element.dataset.notificationMeta);
+    if (ticket) element.textContent = `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`;
+  });
+  const tickets = visibleTickets();
+  const metricValues = {
+    open: tickets.filter((ticket) => !isTreated(ticket)).length,
+    late: tickets.filter(isLate).length,
+    assigned: tickets.filter((ticket) => ticket.assignedToId).length,
+    treated: tickets.filter(isTreated).length,
+  };
+  document.querySelectorAll("[data-dashboard-metric]").forEach((element) => {
+    const value = metricValues[element.dataset.dashboardMetric];
+    if (value !== undefined) element.querySelector("strong").textContent = value;
+  });
+  if (byId("slaHealth")) byId("slaHealth").textContent = metricValues.late ? `${metricValues.late} late` : "Healthy";
 }
 
 function stopClock() {
@@ -1176,13 +1200,13 @@ function renderDashboard() {
   const tickets = visibleTickets();
   const late = tickets.filter(isLate).length;
   const metrics = [
-    ["Open Tickets", tickets.filter((ticket) => !isTreated(ticket)).length, "var(--primary)"],
-    ["Late Tickets", late, "var(--red)"],
-    ["Assigned", tickets.filter((ticket) => ticket.assignedToId).length, "var(--teal)"],
-    ["Treated", tickets.filter(isTreated).length, "var(--green)"],
+    ["open", "Open Tickets", tickets.filter((ticket) => !isTreated(ticket)).length, "var(--primary)"],
+    ["late", "Late Tickets", late, "var(--red)"],
+    ["assigned", "Assigned", tickets.filter((ticket) => ticket.assignedToId).length, "var(--teal)"],
+    ["treated", "Treated", tickets.filter(isTreated).length, "var(--green)"],
   ];
   byId("metricGrid").innerHTML = metrics
-    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
+    .map(([key, label, value, color]) => `<article class="metric-card" data-dashboard-metric="${key}" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
     .join("");
   byId("workQueue").innerHTML = tickets.slice(0, 5).map(renderQueueItem).join("") || emptyState("No visible tickets.");
   byId("workQueue").querySelectorAll("[data-queue-ticket]").forEach((item) => {
@@ -1206,7 +1230,7 @@ function renderDashboard() {
 function renderQueueItem(ticket) {
   return `<article class="queue-item" data-queue-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" data-tooltip="Open ${escapeAttribute(ticket.id)} in the ticket detail view.">
     <div><strong>${escapeHtml(ticket.title)}</strong><div class="meta">${escapeHtml(ticket.id)} | ${escapeHtml(ticket.team)} | ${escapeHtml(personName(ticket.requesterId))}</div></div>
-    <span class="countdown-pill ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span>
+    <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${escapeHtml(countdownLabel(ticket))}</span>
   </article>`;
 }
 
@@ -1231,7 +1255,7 @@ function renderTickets() {
         <td data-label="Category">${escapeHtml(ticket.category)}</td>
         <td data-label="Priority"><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>
         <td data-label="Assigned">${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</td>
-        <td data-label="SLA"><span class="sla ${slaPillClass(ticket)}">${escapeHtml(countdownLabel(ticket))}</span></td>
+        <td data-label="SLA"><span class="sla ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${escapeHtml(countdownLabel(ticket))}</span></td>
         <td data-label="Status">${escapeHtml(ticket.status)}${ticket.slaPaused ? " | Paused" : isLate(ticket) ? " | Late" : ""}</td>
       </tr>`,
     )
@@ -1317,7 +1341,7 @@ function renderTicketDetail() {
       <span class="status-pill">${escapeHtml(ticket.id)}</span>
       <h2>${escapeHtml(ticket.title)}</h2>
       <p>${escapeHtml(ticket.description)}</p>
-      <span class="countdown-pill ${slaPillClass(ticket)}">${countdownLabel(ticket)}</span>
+      <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${countdownLabel(ticket)}</span>
     </div>
     <div class="detail-section">
       <p><strong>Requester:</strong> ${escapeHtml(personName(ticket.requesterId))}</p>

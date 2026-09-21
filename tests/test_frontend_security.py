@@ -23,6 +23,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("transition: none !important", self.css)
     self.assertNotRegex(self.css, r"(?m)^\s*(?:animation|transition|transform)\s*:(?!\s*none\s*!important)")
 
+  def test_clock_updates_do_not_rerender_hovered_interface(self):
+    clock_body = self.javascript.split("function startClock()", 1)[1].split("function stopClock()", 1)[0]
+    self.assertIn("refreshTimeSensitiveUi()", clock_body)
+    for renderer in ("renderTickets()", "renderDashboard()", "renderBackend()", "renderNotifications()"):
+      self.assertNotIn(renderer, clock_body)
+    self.assertIn('data-ticket-countdown=', self.javascript)
+    self.assertNotRegex(self.css, r"(?s)\.primary-action:hover.*?box-shadow")
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",

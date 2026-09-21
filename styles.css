@@ -441,17 +441,6 @@ h2 {
   box-shadow: 0 6px 14px rgba(61, 45, 137, 0.12);
 }
 
-.primary-action:hover,
-.secondary-action:hover,
-.quiet-action:hover,
-.danger-action:hover,
-.text-action:hover,
-.icon-button:hover,
-.notification-bell:hover,
-.segmented button:hover {
-  box-shadow: 0 10px 20px rgba(61, 45, 137, 0.16);
-}
-
 .primary-action {
   background: var(--primary);
   color: #fff;
