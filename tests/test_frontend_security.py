@@ -31,6 +31,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('data-ticket-countdown=', self.javascript)
     self.assertNotRegex(self.css, r"(?s)\.primary-action:hover.*?box-shadow")
 
+  def test_waiting_first_ticket_workflow_is_wired_to_the_detail_view(self):
+    self.assertIn('status: ["Waiting", "Open", "Waiting for User", "Resolved", "Reopened", "Closed"]', self.javascript)
+    self.assertIn("function openWaitingTicketForManager(ticketId)", self.javascript)
+    self.assertIn("/open`", self.javascript)
+    self.assertIn('ticket.status !== "Waiting"', self.javascript)
+    self.assertIn('ticket.status === "Waiting" ? [] : allowed', self.javascript)
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",

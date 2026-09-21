@@ -30,11 +30,11 @@ from .logging_config import configure_logging
 
 
 ALLOWED_TRANSITIONS = {
-  "Open": {"In Progress", "Waiting for User", "Resolved", "Closed"},
-  "In Progress": {"Waiting for User", "Resolved", "Closed"},
-  "Waiting for User": {"In Progress", "Resolved", "Closed"},
+  "Waiting": {"Open"},
+  "Open": {"Waiting for User", "Resolved", "Closed"},
+  "Waiting for User": {"Open", "Resolved", "Closed"},
   "Resolved": {"Reopened", "Closed"},
-  "Reopened": {"In Progress", "Waiting for User", "Resolved", "Closed"},
+  "Reopened": {"Open", "Waiting for User", "Resolved", "Closed"},
   "Closed": set(),
 }
 
@@ -534,7 +534,7 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
     assignee = min(admins, key=lambda admin: (loads[admin.id], admin.first_name, admin.last_name))
   ticket = Ticket(
     id=new_id("TK"), requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
-    status="Open", due_at=now + timedelta(hours=24),
+    status="Waiting", due_at=now + timedelta(hours=24),
     **normalized,
   )
   db.add(ticket)
@@ -559,6 +559,8 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
   before = ticket_dict(ticket)
   if payload.status and payload.status != ticket.status:
+    if ticket.status == "Waiting" and payload.status == "Open":
+      raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Waiting tickets become Open when an Admin or Super Admin opens the ticket")
     if payload.status not in ALLOWED_TRANSITIONS.get(ticket.status, set()):
       raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid ticket status transition")
     old_status = ticket.status
@@ -579,6 +581,34 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
     ticket.closure_reason = payload.closure_reason.strip()
   try:
     record_audit(db, request, user, "ticket.updated", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
+    db.commit()
+  except StaleDataError as exc:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user") from exc
+  db.refresh(ticket)
+  return ticket_dict(ticket)
+
+
+@app.post("/api/tickets/{ticket_id}/open", dependencies=[Depends(require_csrf)])
+def open_waiting_ticket(ticket_id: str, payload: TicketAction, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin", "admin")
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  if ticket.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
+  if ticket.status != "Waiting":
+    return ticket_dict(ticket)
+  before = ticket_dict(ticket)
+  now = utcnow()
+  ticket.status = "Open"
+  ticket.treated_at = ticket.treated_at or now
+  db.add(TicketHistory(
+    ticket_id=ticket.id, actor_id=actor.id,
+    action="Status changed from Waiting to Open when ticket was opened", details={},
+  ))
+  record_audit(db, request, actor, "ticket.opened", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
+  try:
     db.commit()
   except StaleDataError as exc:
     db.rollback()

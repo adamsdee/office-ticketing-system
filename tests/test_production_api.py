@@ -371,7 +371,7 @@ class ProductionApiTests(unittest.TestCase):
   def test_user_cannot_update_ticket(self):
     csrf = self.login()
     response = self.client.patch(
-      "/api/tickets/TK-ONE", json={"version": 1, "status": "In Progress"}, headers={"X-CSRF-Token": csrf},
+      "/api/tickets/TK-ONE", json={"version": 1, "status": "Waiting for User"}, headers={"X-CSRF-Token": csrf},
     )
     self.assertEqual(response.status_code, 403)
 
@@ -623,6 +623,14 @@ class ProductionApiTests(unittest.TestCase):
     ticket = created.json()
     ticket_id = ticket["id"]
     self.assertEqual(ticket["assignedToId"], "U-ADMIN")
+    self.assertEqual(ticket["status"], "Waiting")
+
+    requester_cannot_open = self.client.post(
+      f"/api/tickets/{ticket_id}/open",
+      json={"version": ticket["version"]},
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(requester_cannot_open.status_code, 403, requester_cannot_open.text)
 
     comment = self.client.post(
       f"/api/tickets/{ticket_id}/comments",
@@ -643,12 +651,13 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(login.status_code, 200, login.text)
     support_csrf = login.json()["csrf_token"]
     support_ticket = next(item for item in support_client.get("/api/tickets").json() if item["id"] == ticket_id)
-    started = support_client.patch(
-      f"/api/tickets/{ticket_id}",
-      json={"version": support_ticket["version"], "status": "In Progress"},
+    started = support_client.post(
+      f"/api/tickets/{ticket_id}/open",
+      json={"version": support_ticket["version"]},
       headers={"X-CSRF-Token": support_csrf},
     )
     self.assertEqual(started.status_code, 200, started.text)
+    self.assertEqual(started.json()["status"], "Open")
     internal = support_client.post(
       f"/api/tickets/{ticket_id}/comments",
       json={"body": "Restarted the print service.", "internal": True},

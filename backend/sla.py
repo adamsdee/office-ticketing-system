@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .models import EmailOutbox, JobLease, Notification, Ticket, TicketHistory, User, utcnow
 
 
-ACTIVE_STATUSES = {"Open", "In Progress", "Waiting for User", "Reopened"}
+ACTIVE_STATUSES = {"Waiting", "Open", "Waiting for User", "Reopened"}
 
 
 def ensure_notification(db: Session, user_id: str, kind: str, title: str, body: str, ticket_id: str) -> bool:

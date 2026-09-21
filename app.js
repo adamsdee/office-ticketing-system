@@ -105,7 +105,7 @@ const defaultState = {
     impact: ["High", "Medium", "Low"],
     urgency: ["High", "Medium", "Low"],
     channel: ["Portal", "Email", "Phone", "Walk-in", "Teams"],
-    status: ["Open", "In Progress", "Waiting for User", "Resolved", "Reopened", "Closed"],
+    status: ["Waiting", "Open", "Waiting for User", "Resolved", "Reopened", "Closed"],
     team: ["IT Support", "Infrastructure", "Applications", "Facilities", "HR Services", "Finance", "Operations"],
     department: ["Executive Support", "IT", "Applications", "Finance", "Operations", "Facilities", "HR"],
   },
@@ -131,13 +131,13 @@ const defaultState = {
       impact: "High",
       urgency: "Medium",
       channel: "Portal",
-      status: "In Progress",
+      status: "Open",
       createdAt: "2026-06-24 09:10",
       comments: [{ authorId: "U-002", body: "Battery health report requested.", internal: false, at: "2026-06-24 10:00" }],
       history: [
         historyItem("2026-06-24 09:10", "U-004", "Created ticket"),
         historyItem("2026-06-24 10:00", "U-002", "Assigned to Daniel Cole"),
-        historyItem("2026-06-24 10:05", "U-002", "Status changed to In Progress"),
+        historyItem("2026-06-24 10:05", "U-002", "Status changed from Waiting to Open when ticket was opened"),
       ],
     }),
     makeTicket({
@@ -273,7 +273,7 @@ const defaultState = {
   ],
   activityLogs: [
     activityItem("2026-06-24 09:10", "U-004", "ticket_created", "Created TK-1001"),
-    activityItem("2026-06-24 10:05", "U-002", "ticket_updated", "Moved TK-1001 to In Progress"),
+    activityItem("2026-06-24 10:05", "U-002", "ticket_updated", "Opened TK-1001"),
     activityItem("2026-06-25 08:40", "U-005", "ticket_created", "Created TK-1002"),
     activityItem("2026-06-25 16:20", "U-002", "ticket_updated", "Moved TK-1003 to Waiting for User"),
   ],
@@ -298,6 +298,16 @@ let lookupOptions = {};
 let lookupLists = [];
 let editingLookupId = null;
 let openAssetMenuId = null;
+const openingWaitingTicketIds = new Set();
+
+const ticketStatusTransitions = {
+  Waiting: ["Open"],
+  Open: ["Waiting for User", "Resolved", "Closed"],
+  "Waiting for User": ["Open", "Resolved", "Closed"],
+  Resolved: ["Reopened", "Closed"],
+  Reopened: ["Open", "Waiting for User", "Resolved", "Closed"],
+  Closed: [],
+};
 
 function makePerson(id, username, password, firstName, lastName, role, department, team, email, leadId = "") {
   return { id, username, firstName, lastName, role, department, team, email, leadId, active: true, archived: false };
@@ -305,7 +315,7 @@ function makePerson(id, username, password, firstName, lastName, role, departmen
 
 function makeTicket(ticket) {
   const createdAt = ticket.createdAt || nowText();
-  const status = ticket.status || "Open";
+  const status = ticket.status === "In Progress" ? "Waiting" : (ticket.status || "Waiting");
   const resolvedAt = ticket.resolvedAt || (status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
   return {
     ...ticket,
@@ -380,7 +390,7 @@ function normalizeState(savedState, includePrototypeData = true) {
   const tickets = ticketsSource.map((ticket) => normalizeTicket(ticket, people));
   const assets = assetsSource.map(normalizeAsset);
   const lookups = includePrototypeData ? { ...base.lookups, ...(savedState.lookups || {}) } : (savedState.lookups || {});
-  if (includePrototypeData) lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]);
+  if (includePrototypeData) lookups.status = uniqueValues([...base.lookups.status, ...(lookups.status || [])]).filter((status) => status !== "In Progress");
   return {
     ...base,
     ...savedState,
@@ -412,9 +422,10 @@ function normalizePerson(person) {
 
 function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
   const createdAt = ticket.createdAt || nowText();
+  const status = ticket.status === "In Progress" ? "Waiting" : (ticket.status || "Waiting");
   const requesterId = ticket.requesterId || personByNameFromList(ticket.requester, peopleForLookup)?.id || "U-004";
   const assignedToId = ticket.assignedToId || personByNameFromList(ticket.assignedTo, peopleForLookup)?.id || null;
-  const resolvedAt = ticket.resolvedAt || (ticket.status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
+  const resolvedAt = ticket.resolvedAt || (status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
   const history = (ticket.history || []).map((entry) =>
     typeof entry === "string" ? historyItem(ticket.createdAt || nowText(), assignedToId || requesterId, entry) : entry,
   );
@@ -423,11 +434,12 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
     requesterId,
     assignedToId,
     createdAt,
+    status,
     dueAt: ticket.dueAt || addHours(createdAt, TREATMENT_HOURS),
-    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(ticket.status) ? ticket.updatedAt || ticket.dueAt : ""),
+    treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(status) ? ticket.updatedAt || ticket.dueAt : ""),
     resolvedAt,
     reopenUntil: ticket.reopenUntil || (resolvedAt ? addHours(resolvedAt, REOPEN_HOURS) : ""),
-    closedAt: ticket.closedAt || (ticket.status === "Closed" ? ticket.treatedAt || ticket.updatedAt || "" : ""),
+    closedAt: ticket.closedAt || (status === "Closed" ? ticket.treatedAt || ticket.updatedAt || "" : ""),
     slaPaused: ticket.slaPaused === true,
     slaPausedAt: ticket.slaPausedAt || "",
     slaPausedBy: ticket.slaPausedBy || "",
@@ -1240,6 +1252,25 @@ function openTicketFromQueue(ticketId) {
   state.ticketFilter = "all";
   if (byId("ticketSearch")) byId("ticketSearch").value = "";
   switchView("tickets");
+  openWaitingTicketForManager(ticketId);
+}
+
+async function openWaitingTicketForManager(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!ticket || ticket.status !== "Waiting" || !["super_admin", "admin"].includes(currentRole()) || openingWaitingTicketIds.has(ticketId)) return;
+  openingWaitingTicketIds.add(ticketId);
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/open`, {
+      method: "POST",
+      body: JSON.stringify({ version: ticket.version }),
+    });
+    await hydrateFromBackend();
+  } catch (error) {
+    if (error.message.includes("another user")) await hydrateFromBackend();
+    else notify(error.message);
+  } finally {
+    openingWaitingTicketIds.delete(ticketId);
+  }
 }
 
 function renderTickets() {
@@ -1268,6 +1299,7 @@ function renderTickets() {
       saveState();
       renderTickets();
       byId("closeTicketDetail").focus();
+      openWaitingTicketForManager(row.dataset.ticket);
     };
     row.addEventListener("click", openRow);
     row.addEventListener("keydown", (event) => {
@@ -1528,8 +1560,13 @@ function formatFileSize(size) {
 
 function editableStatusesForTicket(ticket) {
   if (!ticket) return [];
-  if (["super_admin", "admin"].includes(currentRole())) return state.lookups.status;
-  if (currentRole() === "team_lead" && ticket.assignedToId === currentUser().id) return ["Resolved", "Closed"];
+  const allowed = ticketStatusTransitions[ticket.status] || [];
+  if (["super_admin", "admin"].includes(currentRole())) {
+    return ticket.status === "Waiting" ? [] : allowed;
+  }
+  if (currentRole() === "team_lead" && ticket.assignedToId === currentUser().id) {
+    return allowed.filter((status) => ["Resolved", "Closed"].includes(status));
+  }
   return [];
 }
 
