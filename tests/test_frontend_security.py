@@ -40,12 +40,22 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertLess(detail.index('class="ticket-content-focus"'), detail.index("<h2>Comments</h2>"))
     self.assertNotIn("ticket.history.slice", detail)
     self.assertEqual(detail.count(">Open History</button>"), 1)
-    self.assertIn("function formatTicketDateTime(value)", self.javascript)
-    self.assertIn('toLocaleString("en-GB"', self.javascript)
+    self.assertIn("function formatDisplayDateTime(value)", self.javascript)
+    self.assertIn('toLocaleDateString("en-GB"', self.javascript)
     self.assertIn("minmax(560px, min(900px, 52vw))", self.css)
     self.assertIn(".ticket-content-focus", self.css)
     self.assertRegex(self.css, r"\.ticket-meta-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,")
     self.assertRegex(self.css, r"\.ticket-meta-grid\s*\{[^}]*padding:\s*10px 12px;")
+
+  def test_all_user_facing_timestamps_use_standard_display_format(self):
+    self.assertIn("function formatDisplayDate(value)", self.javascript)
+    self.assertIn("function formatDisplayTime(value)", self.javascript)
+    self.assertIn("function formatDisplayDateTime(value)", self.javascript)
+    self.assertIn('day: "2-digit", month: "2-digit", year: "numeric"', self.javascript)
+    self.assertIn('hour: "2-digit", minute: "2-digit", hour12: true', self.javascript)
+    self.assertIn("formatDisplayDateTime(log.at)", self.javascript)
+    self.assertIn("formatDisplayDateTime(ticket.createdAt)", self.javascript)
+    self.assertNotIn("escapeHtml(log.at)", self.javascript)
 
   def test_clock_updates_do_not_rerender_hovered_interface(self):
     clock_body = self.javascript.split("function startClock()", 1)[1].split("function stopClock()", 1)[0]

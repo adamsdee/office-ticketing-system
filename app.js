@@ -1064,8 +1064,8 @@ function renderCurrentView() {
 function renderClock() {
   const now = appNow();
   const timeZone = state.timeSettings?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone });
-  const date = now.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone });
+  const time = formatDisplayTime(now);
+  const date = formatDisplayDate(now);
   const markup = `<strong>${time}</strong><span>${date} | ${timeZone}</span>`;
   byId("dashboardClock").innerHTML = markup;
   byId("backendClock").innerHTML = markup;
@@ -1398,12 +1398,12 @@ function renderTicketDetail() {
         ${ticketMetaItem("Team", ticket.team)}
         ${ticketMetaItem("Category / Channel", `${ticket.category} / ${ticket.channel}`)}
         ${ticketMetaItem("Impact / Urgency", `${ticket.impact} / ${ticket.urgency}`)}
-        ${ticketMetaItem("Created", formatTicketDateTime(ticket.createdAt))}
-        ${ticketMetaItem("24-hour deadline", formatTicketDateTime(ticket.dueAt))}
+        ${ticketMetaItem("Created", formatDisplayDateTime(ticket.createdAt))}
+        ${ticketMetaItem("24-hour deadline", formatDisplayDateTime(ticket.dueAt))}
         ${ticketMetaItem("SLA", `${slaStatusText(ticket)}${ticket.slaPauseReason ? ` — ${ticket.slaPauseReason}` : ""}`)}
-        ${ticket.resolvedAt ? ticketMetaItem("Resolved", formatTicketDateTime(ticket.resolvedAt)) : ""}
-        ${ticket.reopenUntil ? ticketMetaItem("Reopen until", formatTicketDateTime(ticket.reopenUntil)) : ""}
-        ${ticket.closedAt ? ticketMetaItem("Closed", formatTicketDateTime(ticket.closedAt)) : ""}
+        ${ticket.resolvedAt ? ticketMetaItem("Resolved", formatDisplayDateTime(ticket.resolvedAt)) : ""}
+        ${ticket.reopenUntil ? ticketMetaItem("Reopen until", formatDisplayDateTime(ticket.reopenUntil)) : ""}
+        ${ticket.closedAt ? ticketMetaItem("Closed", formatDisplayDateTime(ticket.closedAt)) : ""}
       </div>
     </section>
     ${supportControls}
@@ -1417,14 +1417,14 @@ function renderTicketDetail() {
       <h2>Comments</h2>
       ${
         ticket.comments
-          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(formatTicketDateTime(comment.at))}${comment.internal ? " | internal" : ""}</span></p>`)
+          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(formatDisplayDateTime(comment.at))}${comment.internal ? " | internal" : ""}</span></p>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
     ${attachmentsEnabled ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
-      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(formatTicketDateTime(item.createdAt))}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
+      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(formatDisplayDateTime(item.createdAt))}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
     </div>` : ""}
     <div class="detail-section history-action-row"><button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button></div>
   </div>`;
@@ -1461,16 +1461,36 @@ function ticketMetaItem(label, value) {
   return `<div class="ticket-meta-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "-")}</strong></div>`;
 }
 
-function formatTicketDateTime(value) {
-  if (!value) return "-";
-  const normalized = String(value).includes("T") ? String(value) : String(value).replace(" ", "T");
+function displayDateValue(value) {
+  if (value instanceof Date) return value;
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const normalized = (text.includes("T") ? text : text.replace(" ", "T")).replace(/(\.\d{3})\d+/, "$1");
   const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return String(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatDisplayDate(value) {
+  const text = String(value || "").trim();
+  const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return `${dateOnly[3]}/${dateOnly[2]}/${dateOnly[1]}`;
+  const date = displayDateValue(value);
+  if (!date) return text || "-";
   const timeZone = state.timeSettings?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return date.toLocaleString("en-GB", {
-    day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: true, timeZone,
-  });
+  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone });
+}
+
+function formatDisplayTime(value) {
+  const date = displayDateValue(value);
+  if (!date) return "-";
+  const timeZone = state.timeSettings?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone }).toLowerCase();
+}
+
+function formatDisplayDateTime(value) {
+  const date = displayDateValue(value);
+  if (!date) return String(value || "-");
+  return `${formatDisplayDate(date)}, ${formatDisplayTime(date)}`;
 }
 
 function markTicketResolved(ticket) {
@@ -1484,7 +1504,7 @@ function markTicketResolved(ticket) {
   ticket.slaPausedAt = "";
   ticket.slaPauseReason = "";
   ticket.slaPausedRemainingMs = 0;
-  addTicketHistory(ticket, `Resolved ticket. Requester can reopen until ${ticket.reopenUntil}`);
+  addTicketHistory(ticket, `Resolved ticket. Requester can reopen until ${formatDisplayDateTime(ticket.reopenUntil)}`);
 }
 
 function markTicketClosed(ticket, action = "Closed ticket") {
@@ -1638,10 +1658,10 @@ function renderAssets() {
           <td><span class="condition-pill condition-${escapeAttribute(asset.condition)}">${escapeHtml(titleCase(asset.condition))}</span></td>
           <td>${escapeHtml(asset.remark || "-")}</td>
           <td>${escapeHtml(asset.currentUser || "-")}</td>
-          <td>${escapeHtml(asset.assignedDate || "-")}</td>
-          <td>${escapeHtml(asset.returnedDate || "-")}</td>
+          <td>${escapeHtml(formatDisplayDate(asset.assignedDate))}</td>
+          <td>${escapeHtml(formatDisplayDate(asset.returnedDate))}</td>
           <td>${assetActionMenu(asset)}</td>
-          <td>${escapeHtml(asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ") || "-")}</td>
+          <td>${escapeHtml(asset.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.user || "-"} | ${item.action}`).join("; ") || "-")}</td>
         </tr>`,
       )
       .join("") || `<tr><td colspan="12">${emptyState(query || assetFiltersActive() ? "No assets matched the current search and filters." : "No assets have been added.")}</td></tr>`;
@@ -1939,7 +1959,7 @@ function downloadAssetHistory(assetId) {
   const lines = [
     `${asset.serialNumber} - ${asset.device} ${asset.brandModel}`.trim(),
     "",
-    ...asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`),
+    ...asset.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.user || "-"} | ${item.action}`),
   ];
   downloadText(`${asset.serialNumber || asset.id}-asset-history.txt`, lines.join("\n"));
   logActivity(currentUser().id, "asset_history_downloaded", `Downloaded history for asset ${asset.serialNumber}`);
@@ -1973,7 +1993,7 @@ function openAssetDialog() {
   populateAssetUserOptions(asset);
   byId("assetAssignedDate").value = asset?.assignedDate || "";
   byId("assetReturnedDate").value = asset?.returnedDate || "";
-  byId("assetHistory").value = asset?.history?.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("\n") || "";
+  byId("assetHistory").value = asset?.history?.map((item) => `${formatDisplayDateTime(item.at)} | ${item.user || "-"} | ${item.action}`).join("\n") || "";
   updateAssetRequiredState();
   showDialog("assetDialog", context);
 }
@@ -2047,7 +2067,7 @@ function downloadAssetRegister() {
   if (!canManage()) return notify("Only Super Admin and Admin can download the asset register.");
   const header = ["DEVICE", "BRAND/MODEL", "SERIAL NUMBER", "OS", "STATUS", "CONDITION", "REMARK", "CURRENT USER", "ASSIGNED DATE", "RETURNED DATE", "ASSET USER HISTORY"];
   const rows = state.assets.map((asset) =>
-    [asset.device, asset.brandModel, asset.serialNumber, asset.os, asset.status, asset.condition, asset.remark, asset.currentUser, asset.assignedDate, asset.returnedDate, asset.history.map((item) => `${item.at} | ${item.user || "-"} | ${item.action}`).join("; ")]
+    [asset.device, asset.brandModel, asset.serialNumber, asset.os, asset.status, asset.condition, asset.remark, asset.currentUser, formatDisplayDate(asset.assignedDate), formatDisplayDate(asset.returnedDate), asset.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.user || "-"} | ${item.action}`).join("; ")]
       .map(csvEscape)
       .join(","),
   );
@@ -2174,6 +2194,8 @@ function assetRemarkDetails(record) {
 function formatAssetDate(value) {
   const text = String(value || "").trim();
   if (!text) return "";
+  const displayDate = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (displayDate) return `${displayDate[3]}-${displayDate[2]}-${displayDate[1]}`;
   if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
   const serial = Number(text);
   if (Number.isFinite(serial) && serial > 20000 && serial < 80000) {
@@ -2362,11 +2384,11 @@ function renderPeopleDetailLayer() {
     </section>
     <section class="detail-section">
       <h3>User History</h3>
-      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${escapeHtml(ticket.id)} | ${escapeHtml(ticket.status)}</strong><p class="meta">${escapeHtml(ticket.createdAt)} | ${escapeHtml(ticket.title)}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
+      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${escapeHtml(ticket.id)} | ${escapeHtml(ticket.status)}</strong><p class="meta">${escapeHtml(formatDisplayDateTime(ticket.createdAt))} | ${escapeHtml(ticket.title)}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
     </section>
     <section class="detail-section">
       <h3>Activity</h3>
-      <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${escapeHtml(formatActionName(log.action))}</strong><p>${escapeHtml(log.details)}</p><p class="meta">${escapeHtml(log.at)}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
+      <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${escapeHtml(formatActionName(log.action))}</strong><p>${escapeHtml(log.details)}</p><p class="meta">${escapeHtml(formatDisplayDateTime(log.at))}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
     </section>`;
   byId("peopleDetailLayer").classList.remove("is-hidden");
   byId("peopleDetailContent").querySelector("[data-download-user]")?.addEventListener("click", () => downloadUserDetail(person.id));
@@ -2406,8 +2428,8 @@ function downloadUserDetail(personId) {
 
 function userDetailText(person) {
   const detailLines = [`${fullName(person)} (${person.id})`, "", ...personDetailRows(person).map(([label, value]) => `${label}: ${value || "-"}`)];
-  const historyLines = ["", "Ticket History", ...userTickets(person.id).map((ticket) => `${ticket.id} | ${ticket.status} | ${ticket.createdAt} | ${ticket.title}`)];
-  const activityLines = ["", "Activity", ...userActivityLogs(person.id).map((log) => `${log.at} | ${formatActionName(log.action)} | ${log.details}`)];
+  const historyLines = ["", "Ticket History", ...userTickets(person.id).map((ticket) => `${ticket.id} | ${ticket.status} | ${formatDisplayDateTime(ticket.createdAt)} | ${ticket.title}`)];
+  const activityLines = ["", "Activity", ...userActivityLogs(person.id).map((log) => `${formatDisplayDateTime(log.at)} | ${formatActionName(log.action)} | ${log.details}`)];
   return [...detailLines, ...historyLines, ...activityLines].join("\n");
 }
 
@@ -3124,7 +3146,7 @@ function uniqueValues(values) {
 }
 
 function renderActivityLogItem(log, selected = false) {
-  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${escapeAttribute(log.id)}" data-tooltip="Show the full activity log details."><strong>${escapeHtml(formatActionName(log.action))}</strong><span>${escapeHtml(log.details)}</span><span class="meta">${escapeHtml(log.at)} | ${escapeHtml(personName(log.actorId))}</span></button>`;
+  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${escapeAttribute(log.id)}" data-tooltip="Show the full activity log details."><strong>${escapeHtml(formatActionName(log.action))}</strong><span>${escapeHtml(log.details)}</span><span class="meta">${escapeHtml(formatDisplayDateTime(log.at))} | ${escapeHtml(personName(log.actorId))}</span></button>`;
 }
 
 function selectActivityLog(logId) {
@@ -3163,7 +3185,7 @@ function renderActivityLogDetail(log) {
     ["Role", actor ? roles[actor.role]?.label || titleCase(actor.role) : "Unknown"],
     ["Department", actor?.department || "-"],
     ["Team", actor?.team || "-"],
-    ["Date & Time", formatTicketDateTime(log.at)],
+    ["Date & Time", formatDisplayDateTime(log.at)],
     ["Full Details", log.details],
   ];
   byId("activityLogDetail").innerHTML = rows
@@ -3341,7 +3363,7 @@ function openHistoryDialog(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   byId("historyDialogTitle").textContent = `${ticket.id} History`;
   byId("historyList").innerHTML = ticket.history
-    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(formatTicketDateTime(item.at))} | ${escapeHtml(item.actorName || personName(item.actorId))}</p></article>`)
+    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(formatDisplayDateTime(item.at))} | ${escapeHtml(item.actorName || personName(item.actorId))}</p></article>`)
     .join("");
   byId("editHistory").hidden = true;
   showDialog("historyDialog", context);
@@ -3360,7 +3382,7 @@ function downloadActiveHistory() {
 
 function downloadVisibleLogs() {
   const header = "Date,Actor,Action,Details";
-  const rows = filteredActivityLogs().map((log) => [log.at, personName(log.actorId), log.action, log.details].map(csvEscape).join(","));
+  const rows = filteredActivityLogs().map((log) => [formatDisplayDateTime(log.at), personName(log.actorId), log.action, log.details].map(csvEscape).join(","));
   downloadText("activity-logs.csv", [header, ...rows].join("\n"));
 }
 
@@ -3445,7 +3467,7 @@ function slaPillClass(ticket) {
 
 function slaStatusText(ticket) {
   if (ticket.status === "Closed") return "Closed";
-  if (ticket.status === "Resolved") return `Resolved, awaiting requester confirmation until ${ticket.reopenUntil || "-"}`;
+  if (ticket.status === "Resolved") return `Resolved, awaiting requester confirmation until ${formatDisplayDateTime(ticket.reopenUntil)}`;
   if (ticket.slaPaused) return `Paused with ${formatDuration(ticket.slaPausedRemainingMs || remainingMs(ticket))} remaining`;
   if (isLate(ticket)) return "Late";
   return `Running with ${formatDuration(remainingMs(ticket))} remaining`;
@@ -3512,7 +3534,7 @@ function nextNumericId(ids) {
 }
 
 function ticketHistoryText(ticket) {
-  return [`${ticket.id} - ${ticket.title}`, "", ...ticket.history.map((item) => `${item.at} | ${personName(item.actorId)} | ${item.action}`)].join("\n");
+  return [`${ticket.id} - ${ticket.title}`, "", ...ticket.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.actorName || personName(item.actorId)} | ${item.action}`)].join("\n");
 }
 
 function csvEscape(value) {
