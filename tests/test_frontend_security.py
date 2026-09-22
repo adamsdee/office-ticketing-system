@@ -296,12 +296,15 @@ class FrontendSecurityTests(unittest.TestCase):
 
   def test_mobile_knowledge_base_uses_single_open_accordion(self):
     mobile_css = self.css.split("@media (max-width: 720px)", 1)[1].split("@media (max-width: 480px)", 1)[0]
+    narrow_mobile_css = self.css.split("@media (max-width: 480px)", 1)[1]
     self.assertIn("let expandedKnowledgeArticleTitle = null", self.javascript)
     self.assertIn('window.matchMedia("(max-width: 720px)").matches', self.javascript)
     self.assertIn('expandedKnowledgeArticleTitle === title ? null : title', self.javascript)
     self.assertIn('class="knowledge-accordion-content ${expanded ? "is-expanded" : ""}"', self.javascript)
     self.assertRegex(mobile_css, r"\.knowledge-layout > \.knowledge-detail\s*\{[^}]*display:\s*none;")
     self.assertRegex(mobile_css, r"\.knowledge-accordion-content\.is-expanded\s*\{[^}]*display:\s*grid;")
+    self.assertRegex(narrow_mobile_css, r"\.knowledge-topic-list\s*\{[^}]*max-height:\s*none;")
+    self.assertNotRegex(narrow_mobile_css, r"\.knowledge-topic-list,\s*\.knowledge-detail")
 
 
 if __name__ == "__main__":

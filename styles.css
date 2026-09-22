@@ -2439,9 +2439,11 @@ dialog::backdrop {
     padding: 12px;
   }
 
-  .knowledge-topic-list,
-  .knowledge-detail,
   .backend-layout .activity-log-list {
     max-height: 58dvh;
+  }
+
+  .knowledge-topic-list {
+    max-height: none;
   }
 }
