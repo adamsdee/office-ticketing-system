@@ -246,6 +246,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('const historyLines = ["", "Ticket History"', self.javascript)
     self.assertIn('const activityLines = ["", "Activity"', self.javascript)
 
+  def test_mobile_metric_counters_use_compact_two_column_grid(self):
+    mobile_css = self.css.split("@media (max-width: 720px)", 1)[1].split("@media (max-width: 480px)", 1)[0]
+    self.assertRegex(mobile_css, r"\.metric-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);")
+    self.assertRegex(mobile_css, r"\.metric-card\s*\{[^}]*padding:\s*10px 12px;")
+    self.assertRegex(mobile_css, r"\.metric-card strong\s*\{[^}]*font-size:\s*20px;")
+    self.assertNotRegex(mobile_css, r"\.metric-grid,\s*\.form-grid")
+
   def test_asset_assignment_fields_and_conditional_return_date_are_required(self):
     for element_id in ("assetDevice", "assetBrandModel", "assetSerialNumber", "assetOs", "assetStatus", "assetCondition", "assetCurrentUser", "assetAssignedDate"):
       self.assertRegex(self.html, rf'id="{element_id}"[^>]*required')
