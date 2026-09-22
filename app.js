@@ -283,6 +283,7 @@ let state = loadState();
 let ticketDetailOpen = false;
 let lastTicketTrigger = null;
 let activityDetailOpen = false;
+let expandedKnowledgeArticleTitle = null;
 let clockTimer = null;
 let syncTimer = null;
 let backendAvailable = location.protocol.startsWith("http");
@@ -2759,13 +2760,20 @@ function renderKnowledge() {
   state.activeArticleTitle = selected?.title || "";
   byId("articleList").innerHTML = visibleArticles
     .map(
-      (article, index) => `<article class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""} ${article.published === false ? "archived-article" : ""}"><button class="knowledge-topic-main" type="button" data-article-index="${index}" data-tooltip="Open this knowledge article."><strong>${escapeHtml(article.title)}</strong><p class="meta">${escapeHtml(article.category)} | ${escapeHtml(article.visibility)}${article.published === false ? " | Archived" : ""}</p></button>${canManage() ? articleActionMenu(article) : ""}</article>`,
+      (article, index) => {
+        const expanded = article.title === expandedKnowledgeArticleTitle;
+        return `<article class="article-card knowledge-topic ${article.title === state.activeArticleTitle ? "selected-topic" : ""} ${expanded ? "accordion-expanded" : ""} ${article.published === false ? "archived-article" : ""}"><button class="knowledge-topic-main" type="button" data-article-index="${index}" aria-expanded="${expanded}" aria-controls="knowledgeAccordion${index}" data-tooltip="Open this knowledge article."><strong>${escapeHtml(article.title)}</strong><p class="meta">${escapeHtml(article.category)} | ${escapeHtml(article.visibility)}${article.published === false ? " | Archived" : ""}</p></button>${canManage() ? articleActionMenu(article) : ""}<div id="knowledgeAccordion${index}" class="knowledge-accordion-content ${expanded ? "is-expanded" : ""}" aria-hidden="${!expanded}">${expanded ? knowledgeArticleDetail(article) : ""}</div></article>`;
+      },
     )
     .join("") || emptyState(query ? "No article matched that keyword." : "No knowledge articles yet.");
   byId("articleDetail").innerHTML = selected ? knowledgeArticleDetail(selected) : emptyState("Select an article to view its content.");
   byId("articleList").querySelectorAll("[data-article-index]").forEach((button) => {
     button.addEventListener("click", () => {
-      state.activeArticleTitle = visibleArticles[Number(button.dataset.articleIndex)]?.title || "";
+      const title = visibleArticles[Number(button.dataset.articleIndex)]?.title || "";
+      if (window.matchMedia("(max-width: 720px)").matches) {
+        expandedKnowledgeArticleTitle = expandedKnowledgeArticleTitle === title ? null : title;
+      }
+      state.activeArticleTitle = title;
       renderKnowledge();
     });
   });
@@ -2931,6 +2939,7 @@ async function saveKnowledgeArticle() {
       });
     }
     state.activeArticleTitle = title;
+    expandedKnowledgeArticleTitle = title;
     clearDialogDraft(dialog);
     delete dialog.dataset.articleId;
     dialog.close();

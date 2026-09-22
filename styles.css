@@ -696,6 +696,10 @@ h2 {
   text-align: left;
 }
 
+.knowledge-accordion-content {
+  display: none;
+}
+
 .article-action-menu {
   position: relative;
 }
@@ -2116,6 +2120,72 @@ dialog::backdrop {
   .knowledge-actions {
     justify-content: flex-start;
     width: 100%;
+  }
+
+  .knowledge-layout {
+    display: block;
+    margin-top: 10px;
+  }
+
+  .knowledge-topic-list {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .knowledge-layout > .knowledge-detail {
+    display: none;
+  }
+
+  .knowledge-topic.accordion-expanded {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  .knowledge-topic.selected-topic:not(.accordion-expanded) {
+    border-color: var(--line);
+    background: #fff;
+    box-shadow: var(--shadow);
+  }
+
+  .knowledge-topic-main {
+    position: relative;
+    padding-right: 22px;
+  }
+
+  .knowledge-topic-main::after {
+    content: "+";
+    position: absolute;
+    top: 0;
+    right: 0;
+    color: var(--primary-dark);
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .accordion-expanded .knowledge-topic-main::after {
+    content: "−";
+  }
+
+  .knowledge-accordion-content.is-expanded {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 12px;
+    margin-top: 4px;
+    padding: 14px 4px 4px;
+    border-top: 1px solid var(--line);
+    cursor: default;
+  }
+
+  .knowledge-accordion-content h2 {
+    margin: 8px 0 3px;
+    font-size: 17px;
+  }
+
+  .knowledge-accordion-content .knowledge-content {
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.55;
   }
 
   .ticket-table,
