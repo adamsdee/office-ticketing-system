@@ -104,6 +104,12 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertRegex(mobile_css, r"\.workspace\s*\{[^}]*display:\s*flex;[^}]*min-height:\s*calc\(100dvh - 62px\);")
     self.assertRegex(mobile_css, r"\.workspace > \.active-view\s*\{[^}]*flex:\s*1 0 auto;")
 
+  def test_brand_logo_returns_to_dashboard(self):
+    self.assertIn('id="brandHomeButton" class="brand" type="button"', self.html)
+    self.assertIn('byId("brandHomeButton").addEventListener("click"', self.javascript)
+    self.assertIn('switchView("dashboard")', self.javascript)
+    self.assertRegex(self.css, r"\.brand\s*\{[^}]*cursor:\s*pointer;")
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",

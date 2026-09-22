@@ -198,6 +198,20 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: fit-content;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brand:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid #fff;
+  outline-offset: 4px;
 }
 
 .brand-logo {

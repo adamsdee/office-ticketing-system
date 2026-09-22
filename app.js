@@ -760,6 +760,11 @@ function bindEvents() {
   });
   byId("forgotPassword").addEventListener("click", requestPasswordReset);
   byId("logoutButton").addEventListener("click", logout);
+  byId("brandHomeButton").addEventListener("click", () => {
+    closeMobileMenu();
+    closeNotifications();
+    switchView("dashboard");
+  });
   byId("savePasswordChange").addEventListener("click", changeRequiredPassword);
   byId("showPasswordChange").addEventListener("change", () => {
     const type = byId("showPasswordChange").checked ? "text" : "password";
