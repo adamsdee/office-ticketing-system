@@ -88,6 +88,19 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('id="signedInRole"', self.html)
     self.assertIn('id="pageTitle"', self.html)
 
+  def test_mobile_navigation_footer_and_notifications_are_responsive(self):
+    self.assertIn('id="mobileMenuToggle"', self.html)
+    self.assertIn('id="mobileNotificationBell"', self.html)
+    self.assertIn('id="mobileMenuPanel" class="sidebar-menu"', self.html)
+    self.assertIn('class="mobile-footer"', self.html)
+    self.assertIn("function toggleMobileMenu(event)", self.javascript)
+    self.assertIn("function closeMobileMenuFromOutside(event)", self.javascript)
+    self.assertIn('document.querySelectorAll("[data-notification-toggle]")', self.javascript)
+    mobile_css = self.css.split("@media (max-width: 720px)", 1)[1]
+    self.assertIn(".sidebar.mobile-menu-open .sidebar-menu", mobile_css)
+    self.assertRegex(mobile_css, r"\.notification-dropdown\s*\{[^}]*position:\s*fixed;")
+    self.assertRegex(mobile_css, r"\.notification-dropdown\s*\{[^}]*left:\s*12px;[^}]*right:\s*12px;")
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",

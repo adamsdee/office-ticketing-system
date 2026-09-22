@@ -812,8 +812,10 @@ function bindEvents() {
     renderPeople();
   });
   byId("closePeopleDetail").addEventListener("click", closePeopleDetailLayer);
-  byId("notificationBell").addEventListener("click", toggleNotifications);
+  document.querySelectorAll("[data-notification-toggle]").forEach((button) => button.addEventListener("click", toggleNotifications));
+  byId("mobileMenuToggle").addEventListener("click", toggleMobileMenu);
   document.addEventListener("click", closeNotificationsFromOutside);
+  document.addEventListener("click", closeMobileMenuFromOutside);
   document.addEventListener("click", closeAssetMenusFromOutside);
   document.addEventListener("click", closeAssetFiltersFromOutside);
   document.addEventListener("click", closeArticleMenusFromOutside);
@@ -823,6 +825,7 @@ function bindEvents() {
       closePeopleDetailLayer();
       closeTicketDetailLayer();
       closeActivityDetailLayer();
+      closeMobileMenu();
     }
   });
   byId("addArticle").addEventListener("click", createKnowledgeArticle);
@@ -1032,7 +1035,31 @@ function renderNav() {
   byId("nav").innerHTML = roles[user.role].views
     .map((view) => `<button type="button" class="${state.activeView === view ? "active" : ""}" data-view="${view}">${viewLabels[view]}</button>`)
     .join("");
-  byId("nav").querySelectorAll("button").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
+  byId("nav").querySelectorAll("button").forEach((button) => button.addEventListener("click", () => {
+    closeMobileMenu();
+    switchView(button.dataset.view);
+  }));
+}
+
+function toggleMobileMenu(event) {
+  event.stopPropagation();
+  closeNotifications();
+  const sidebar = document.querySelector(".sidebar");
+  const willOpen = !sidebar.classList.contains("mobile-menu-open");
+  sidebar.classList.toggle("mobile-menu-open", willOpen);
+  byId("mobileMenuToggle").setAttribute("aria-expanded", String(willOpen));
+  byId("mobileMenuToggle").setAttribute("aria-label", willOpen ? "Close navigation menu" : "Open navigation menu");
+}
+
+function closeMobileMenu() {
+  document.querySelector(".sidebar")?.classList.remove("mobile-menu-open");
+  byId("mobileMenuToggle")?.setAttribute("aria-expanded", "false");
+  byId("mobileMenuToggle")?.setAttribute("aria-label", "Open navigation menu");
+}
+
+function closeMobileMenuFromOutside(event) {
+  if (event.target.closest(".sidebar")) return;
+  closeMobileMenu();
 }
 
 function switchView(view) {
@@ -1123,13 +1150,14 @@ function notificationItems() {
 
 function renderNotifications() {
   const items = notificationItems();
-  const count = byId("notificationCount");
   const dropdown = byId("notificationDropdown");
   if (currentUser() && notificationsInitialized && items.length > lastNotificationCount) playNotificationSound();
   notificationsInitialized = true;
   lastNotificationCount = items.length;
-  count.textContent = items.length > 99 ? "99+" : String(items.length);
-  count.classList.toggle("is-hidden", items.length === 0);
+  document.querySelectorAll(".notification-count").forEach((count) => {
+    count.textContent = items.length > 99 ? "99+" : String(items.length);
+    count.classList.toggle("is-hidden", items.length === 0);
+  });
   dropdown.innerHTML = items.length
     ? `<div class="notification-heading"><strong>Notifications</strong><span>${items.length} unattended</span></div>
       <div class="notification-list">
@@ -1154,15 +1182,16 @@ function renderNotifications() {
 
 function toggleNotifications(event) {
   event.stopPropagation();
+  closeMobileMenu();
   const dropdown = byId("notificationDropdown");
   const isOpen = !dropdown.classList.contains("is-hidden");
   dropdown.classList.toggle("is-hidden", isOpen);
-  byId("notificationBell").setAttribute("aria-expanded", String(!isOpen));
+  document.querySelectorAll("[data-notification-toggle]").forEach((button) => button.setAttribute("aria-expanded", String(!isOpen)));
 }
 
 function closeNotifications() {
   byId("notificationDropdown").classList.add("is-hidden");
-  byId("notificationBell").setAttribute("aria-expanded", "false");
+  document.querySelectorAll("[data-notification-toggle]").forEach((button) => button.setAttribute("aria-expanded", "false"));
 }
 
 function closeNotificationsFromOutside(event) {
