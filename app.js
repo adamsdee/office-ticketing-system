@@ -767,6 +767,10 @@ function bindEvents() {
   byId("newTicketTop").addEventListener("click", openTicketDialog);
   byId("resetDemo").addEventListener("click", resetDemoData);
   byId("ticketSearch").addEventListener("input", renderTickets);
+  byId("ticketSearchButton").addEventListener("click", renderTickets);
+  byId("ticketSearch").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") renderTickets();
+  });
   byId("closeTicketDetail").addEventListener("click", closeTicketDetailLayer);
   byId("ticketDetailLayer").querySelector("[data-close-ticket-detail]").addEventListener("click", closeTicketDetailLayer);
   byId("closeActivityDetail").addEventListener("click", closeActivityDetailLayer);

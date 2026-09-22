@@ -107,10 +107,13 @@
         <section id="view-tickets" class="view" aria-label="Tickets">
           <div class="toolbar">
             <div class="segmented" id="ticketFilters"></div>
-            <label class="search-box">
-              <span>Search</span>
-              <input id="ticketSearch" type="search" placeholder="Ticket, requester, category..." />
-            </label>
+            <div class="ticket-search-controls">
+              <label class="search-box">
+                <span>Search</span>
+                <input id="ticketSearch" type="search" placeholder="Ticket, requester, category..." />
+              </label>
+              <button id="ticketSearchButton" class="primary-action" type="button">Search</button>
+            </div>
           </div>
           <div class="ticket-list-layout">
             <section class="panel ticket-list-panel">

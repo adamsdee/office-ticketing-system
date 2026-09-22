@@ -256,6 +256,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function toggleMetricDropdown(event)", self.javascript)
     self.assertIn("function closeMetricDropdownsFromOutside(event)", self.javascript)
 
+  def test_mobile_ticket_search_is_compact_and_has_search_button(self):
+    mobile_css = self.css.split("@media (max-width: 720px)", 1)[1].split("@media (max-width: 480px)", 1)[0]
+    self.assertIn('id="ticketSearchButton"', self.html)
+    self.assertIn('byId("ticketSearchButton").addEventListener("click", renderTickets)', self.javascript)
+    self.assertRegex(mobile_css, r"\.ticket-search-controls\s*\{[^}]*flex:\s*none;")
+    self.assertRegex(mobile_css, r"\.ticket-search-controls \.search-box input\s*\{[^}]*height:\s*38px;")
+
   def test_asset_assignment_fields_and_conditional_return_date_are_required(self):
     for element_id in ("assetDevice", "assetBrandModel", "assetSerialNumber", "assetOs", "assetStatus", "assetCondition", "assetCurrentUser", "assetAssignedDate"):
       self.assertRegex(self.html, rf'id="{element_id}"[^>]*required')

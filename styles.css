@@ -1224,6 +1224,17 @@ h2 {
   flex: 1 1 260px;
 }
 
+.ticket-search-controls {
+  display: flex;
+  flex: 1 1 360px;
+  align-items: end;
+  gap: 8px;
+}
+
+.ticket-search-controls .primary-action {
+  flex: 0 0 auto;
+}
+
 .search-box span,
 label {
   display: grid;
@@ -2050,6 +2061,38 @@ dialog::backdrop {
   .toolbar {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .toolbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .toolbar .segmented {
+    margin-bottom: 0;
+  }
+
+  .ticket-search-controls {
+    width: 100%;
+    flex: none;
+    align-items: end;
+    gap: 6px;
+  }
+
+  .ticket-search-controls .search-box {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .ticket-search-controls .search-box input {
+    height: 38px;
+    padding: 8px 10px;
+  }
+
+  .ticket-search-controls .primary-action {
+    width: auto;
+    min-height: 38px;
+    padding: 8px 12px;
   }
 
   .dashboard-clock strong {
