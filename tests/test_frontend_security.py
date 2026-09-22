@@ -184,6 +184,12 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function updateAssetFilters()", self.javascript)
     self.assertIn('state.assetViewMode === "cards" ? assetCardMarkup(asset) : assetCompactMarkup(asset)', self.javascript)
 
+  def test_people_detail_pane_is_wide_and_responsive(self):
+    self.assertIn("width: clamp(560px, 44vw, 760px);", self.css)
+    self.assertIn("max-width: 100vw;", self.css)
+    mobile_css = self.css.split("@media (max-width: 720px)", 1)[1]
+    self.assertRegex(mobile_css, r"\.people-detail-layer\s*\{[^}]*width:\s*100vw;")
+
   def test_asset_assignment_fields_and_conditional_return_date_are_required(self):
     for element_id in ("assetDevice", "assetBrandModel", "assetSerialNumber", "assetOs", "assetStatus", "assetCondition", "assetCurrentUser", "assetAssignedDate"):
       self.assertRegex(self.html, rf'id="{element_id}"[^>]*required')
