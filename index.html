@@ -79,8 +79,13 @@
         </header>
 
         <section id="view-dashboard" class="view active-view" aria-label="Dashboard">
-          <div id="dashboardClock" class="dashboard-clock"></div>
-          <div id="metricGrid" class="metric-grid"></div>
+          <div class="page-overview">
+            <div id="dashboardClock" class="dashboard-clock"></div>
+            <div class="metric-dropdown">
+              <button class="metric-toggle" type="button" aria-expanded="false" aria-controls="metricGrid">Counters ▾</button>
+              <div id="metricGrid" class="metric-grid"></div>
+            </div>
+          </div>
           <div class="dashboard-layout">
             <section class="panel">
               <div class="panel-heading">
@@ -135,7 +140,13 @@
         </section>
 
         <section id="view-assets" class="view" aria-label="Asset register">
-          <div id="assetMetricGrid" class="metric-grid"></div>
+          <div class="page-overview">
+            <div id="assetClock" class="dashboard-clock"></div>
+            <div class="metric-dropdown">
+              <button class="metric-toggle" type="button" aria-expanded="false" aria-controls="assetMetricGrid">Counters ▾</button>
+              <div id="assetMetricGrid" class="metric-grid"></div>
+            </div>
+          </div>
           <div class="panel">
             <div class="panel-heading">
               <div>
@@ -296,8 +307,13 @@
         </section>
 
         <section id="view-backend" class="view" aria-label="Backend dashboard">
-          <div id="backendClock" class="dashboard-clock"></div>
-          <div id="backendMetrics" class="metric-grid"></div>
+          <div class="page-overview">
+            <div id="backendClock" class="dashboard-clock"></div>
+            <div class="metric-dropdown">
+              <button class="metric-toggle" type="button" aria-expanded="false" aria-controls="backendMetrics">Counters ▾</button>
+              <div id="backendMetrics" class="metric-grid"></div>
+            </div>
+          </div>
           <div class="backend-layout">
             <section class="panel">
               <div class="panel-heading">

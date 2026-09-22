@@ -607,6 +607,16 @@ h2 {
   display: block;
 }
 
+.page-overview,
+.metric-dropdown {
+  display: contents;
+}
+
+.metric-toggle,
+#assetClock {
+  display: none;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
@@ -2158,26 +2168,86 @@ dialog::backdrop {
     width: 100%;
   }
 
-  .metric-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .page-overview {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
+    align-items: stretch;
+    margin-bottom: 14px;
   }
 
-  .metric-card {
+  .page-overview .dashboard-clock,
+  #assetClock {
+    display: block;
     min-width: 0;
-    padding: 10px 12px;
-    border-left-width: 4px;
+    margin-bottom: 0;
+    padding: 12px 14px;
   }
 
-  .metric-card strong {
-    margin-bottom: 1px;
-    font-size: 20px;
+  .metric-dropdown {
+    position: relative;
+    display: block;
+  }
+
+  .metric-toggle {
+    display: block;
+    height: 100%;
+    min-height: 62px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--primary-dark);
+    box-shadow: var(--shadow);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .metric-dropdown .metric-grid {
+    position: absolute;
+    z-index: 35;
+    top: calc(100% + 6px);
+    right: 0;
+    display: none;
+    width: min(260px, calc(100vw - 24px));
+    margin: 0;
+    padding: 8px;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: var(--shadow);
+  }
+
+  .metric-dropdown.is-open .metric-grid {
+    display: grid;
+  }
+
+  .metric-dropdown .metric-card {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-left-width: 4px;
+    box-shadow: none;
+  }
+
+  .metric-dropdown .metric-card strong {
+    margin: 0;
+    font-size: 18px;
     line-height: 1.1;
   }
 
-  .metric-card span {
+  .metric-dropdown .metric-card span {
     font-size: 11px;
     line-height: 1.25;
+    text-align: right;
   }
 
   .form-grid,

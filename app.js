@@ -814,8 +814,10 @@ function bindEvents() {
   byId("closePeopleDetail").addEventListener("click", closePeopleDetailLayer);
   document.querySelectorAll("[data-notification-toggle]").forEach((button) => button.addEventListener("click", toggleNotifications));
   byId("mobileMenuToggle").addEventListener("click", toggleMobileMenu);
+  document.querySelectorAll(".metric-toggle").forEach((button) => button.addEventListener("click", toggleMetricDropdown));
   document.addEventListener("click", closeNotificationsFromOutside);
   document.addEventListener("click", closeMobileMenuFromOutside);
+  document.addEventListener("click", closeMetricDropdownsFromOutside);
   document.addEventListener("click", closeAssetMenusFromOutside);
   document.addEventListener("click", closeAssetFiltersFromOutside);
   document.addEventListener("click", closeArticleMenusFromOutside);
@@ -826,6 +828,7 @@ function bindEvents() {
       closeTicketDetailLayer();
       closeActivityDetailLayer();
       closeMobileMenu();
+      closeMetricDropdowns();
     }
   });
   byId("addArticle").addEventListener("click", createKnowledgeArticle);
@@ -1062,9 +1065,29 @@ function closeMobileMenuFromOutside(event) {
   closeMobileMenu();
 }
 
+function toggleMetricDropdown(event) {
+  event.stopPropagation();
+  const dropdown = event.currentTarget.closest(".metric-dropdown");
+  const willOpen = !dropdown.classList.contains("is-open");
+  closeMetricDropdowns();
+  dropdown.classList.toggle("is-open", willOpen);
+  event.currentTarget.setAttribute("aria-expanded", String(willOpen));
+}
+
+function closeMetricDropdowns() {
+  document.querySelectorAll(".metric-dropdown.is-open").forEach((dropdown) => dropdown.classList.remove("is-open"));
+  document.querySelectorAll(".metric-toggle[aria-expanded='true']").forEach((button) => button.setAttribute("aria-expanded", "false"));
+}
+
+function closeMetricDropdownsFromOutside(event) {
+  if (event.target.closest(".metric-dropdown")) return;
+  closeMetricDropdowns();
+}
+
 function switchView(view) {
   const user = currentUser();
   if (!roles[user.role].views.includes(view)) return;
+  closeMetricDropdowns();
   state.activeView = view;
   saveState();
   renderNav();
@@ -1095,6 +1118,7 @@ function renderClock() {
   const date = formatDisplayDate(now);
   const markup = `<strong>${time}</strong><span>${date} | ${timeZone}</span>`;
   byId("dashboardClock").innerHTML = markup;
+  byId("assetClock").innerHTML = markup;
   byId("backendClock").innerHTML = markup;
 }
 
