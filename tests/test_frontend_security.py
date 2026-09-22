@@ -33,6 +33,8 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('toLocaleString("en-GB"', self.javascript)
     self.assertIn("minmax(560px, min(900px, 52vw))", self.css)
     self.assertIn(".ticket-content-focus", self.css)
+    self.assertRegex(self.css, r"\.ticket-meta-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,")
+    self.assertRegex(self.css, r"\.ticket-meta-grid\s*\{[^}]*padding:\s*10px 12px;")
 
   def test_clock_updates_do_not_rerender_hovered_interface(self):
     clock_body = self.javascript.split("function startClock()", 1)[1].split("function stopClock()", 1)[0]
