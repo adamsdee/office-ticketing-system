@@ -1190,17 +1190,24 @@ function refreshTimeSensitiveUi() {
     if (ticket) element.textContent = `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`;
   });
   const tickets = visibleTickets();
-  const metricValues = {
-    open: tickets.filter((ticket) => !isTreated(ticket)).length,
-    late: tickets.filter(isLate).length,
-    assigned: tickets.filter((ticket) => ticket.assignedToId).length,
-    treated: tickets.filter(isTreated).length,
-  };
+  const metricValues = dashboardMetricValues(tickets);
   document.querySelectorAll("[data-dashboard-metric]").forEach((element) => {
     const value = metricValues[element.dataset.dashboardMetric];
     if (value !== undefined) element.querySelector("strong").textContent = value;
   });
   if (byId("slaHealth")) byId("slaHealth").textContent = metricValues.late ? `${metricValues.late} late` : "Healthy";
+}
+
+function dashboardMetricValues(tickets) {
+  return {
+    waiting: tickets.filter((ticket) => ticket.status === "Waiting").length,
+    open: tickets.filter((ticket) => currentRole() === "user"
+      ? ["Open", "Reopened"].includes(ticket.status)
+      : !isTreated(ticket)).length,
+    late: tickets.filter(isLate).length,
+    assigned: tickets.filter((ticket) => ticket.assignedToId).length,
+    treated: tickets.filter(isTreated).length,
+  };
 }
 
 function stopClock() {
@@ -1210,13 +1217,21 @@ function stopClock() {
 
 function renderDashboard() {
   const tickets = visibleTickets();
-  const late = tickets.filter(isLate).length;
-  const metrics = [
-    ["open", "Open Tickets", tickets.filter((ticket) => !isTreated(ticket)).length, "var(--primary)"],
-    ["late", "Late Tickets", late, "var(--red)"],
-    ["assigned", "Assigned", tickets.filter((ticket) => ticket.assignedToId).length, "var(--teal)"],
-    ["treated", "Treated", tickets.filter(isTreated).length, "var(--green)"],
-  ];
+  const values = dashboardMetricValues(tickets);
+  const late = values.late;
+  const metrics = currentRole() === "user"
+    ? [
+        ["waiting", "Waiting", values.waiting, "var(--primary)"],
+        ["open", "Open", values.open, "var(--teal)"],
+        ["late", "Late", values.late, "var(--red)"],
+        ["treated", "Treated", values.treated, "var(--green)"],
+      ]
+    : [
+        ["open", "Open Tickets", values.open, "var(--primary)"],
+        ["late", "Late Tickets", values.late, "var(--red)"],
+        ["assigned", "Assigned", values.assigned, "var(--teal)"],
+        ["treated", "Treated", values.treated, "var(--green)"],
+      ];
   byId("metricGrid").innerHTML = metrics
     .map(([key, label, value, color]) => `<article class="metric-card" data-dashboard-metric="${key}" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
     .join("");

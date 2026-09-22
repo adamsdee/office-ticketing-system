@@ -38,6 +38,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('ticket.status !== "Waiting"', self.javascript)
     self.assertIn('ticket.status === "Waiting" ? [] : allowed', self.javascript)
 
+  def test_standard_user_dashboard_replaces_assigned_with_waiting(self):
+    self.assertIn("function dashboardMetricValues(tickets)", self.javascript)
+    self.assertIn('waiting: tickets.filter((ticket) => ticket.status === "Waiting").length', self.javascript)
+    self.assertIn('const metrics = currentRole() === "user"', self.javascript)
+    self.assertIn('["waiting", "Waiting", values.waiting', self.javascript)
+    self.assertIn('["open", "Open", values.open', self.javascript)
+    self.assertIn('["assigned", "Assigned", values.assigned', self.javascript)
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",
