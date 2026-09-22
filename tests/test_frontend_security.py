@@ -23,6 +23,17 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("transition: none !important", self.css)
     self.assertNotRegex(self.css, r"(?m)^\s*(?:animation|transition|transform)\s*:(?!\s*none\s*!important)")
 
+  def test_ticket_detail_drawer_prioritizes_content_and_hides_inline_history(self):
+    detail = self.javascript.split('byId("ticketDetail").innerHTML', 1)[1].split('byId("ticketDetail").querySelectorAll', 1)[0]
+    self.assertLess(detail.index('class="ticket-summary"'), detail.index('class="ticket-content-focus"'))
+    self.assertLess(detail.index('class="ticket-content-focus"'), detail.index("<h2>Comments</h2>"))
+    self.assertNotIn("ticket.history.slice", detail)
+    self.assertEqual(detail.count(">Open History</button>"), 1)
+    self.assertIn("function formatTicketDateTime(value)", self.javascript)
+    self.assertIn('toLocaleString("en-GB"', self.javascript)
+    self.assertIn("minmax(560px, min(900px, 52vw))", self.css)
+    self.assertIn(".ticket-content-focus", self.css)
+
   def test_clock_updates_do_not_rerender_hovered_interface(self):
     clock_body = self.javascript.split("function startClock()", 1)[1].split("function stopClock()", 1)[0]
     self.assertIn("refreshTimeSensitiveUi()", clock_body)

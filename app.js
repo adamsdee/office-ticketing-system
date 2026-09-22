@@ -1383,45 +1383,46 @@ function renderTicketDetail() {
        <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
     : "";
   byId("ticketDetail").innerHTML = `<div class="detail-stack">
-    <div>
-      <span class="status-pill">${escapeHtml(ticket.id)}</span>
-      <h2>${escapeHtml(ticket.title)}</h2>
-      <p>${escapeHtml(ticket.description)}</p>
-      <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${countdownLabel(ticket)}</span>
-    </div>
-    <div class="detail-section">
-      <p><strong>Requester:</strong> ${escapeHtml(personName(ticket.requesterId))}</p>
-      <p><strong>Team:</strong> ${escapeHtml(ticket.team)} | <strong>Assigned:</strong> ${escapeHtml(personName(ticket.assignedToId, "Unassigned"))}</p>
-      <p><strong>Created:</strong> ${escapeHtml(ticket.createdAt)} | <strong>24-hour deadline:</strong> ${escapeHtml(ticket.dueAt)}</p>
-      <p><strong>SLA:</strong> ${escapeHtml(slaStatusText(ticket))}${ticket.slaPauseReason ? ` | <strong>Pause reason:</strong> ${escapeHtml(ticket.slaPauseReason)}` : ""}</p>
-      ${ticket.resolvedAt ? `<p><strong>Resolved:</strong> ${escapeHtml(ticket.resolvedAt)} | <strong>Reopen until:</strong> ${escapeHtml(ticket.reopenUntil || "-")}</p>` : ""}
-      ${ticket.closedAt ? `<p><strong>Closed:</strong> ${escapeHtml(ticket.closedAt)}</p>` : ""}
-      <p><strong>Category:</strong> ${escapeHtml(ticket.category)} | <strong>Channel:</strong> ${escapeHtml(ticket.channel)}</p>
-      <p><strong>Impact:</strong> ${escapeHtml(ticket.impact)} | <strong>Urgency:</strong> ${escapeHtml(ticket.urgency)}</p>
-    </div>
+    <section class="ticket-summary" aria-label="Ticket details">
+      <div class="ticket-summary-heading">
+        <div><span class="status-pill">${escapeHtml(ticket.id)}</span> <span class="status-pill">${escapeHtml(ticket.status)}</span></div>
+        <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${countdownLabel(ticket)}</span>
+      </div>
+      <div class="ticket-meta-grid">
+        ${ticketMetaItem("Requester", personName(ticket.requesterId))}
+        ${ticketMetaItem("Assigned", personName(ticket.assignedToId, "Unassigned"))}
+        ${ticketMetaItem("Team", ticket.team)}
+        ${ticketMetaItem("Category / Channel", `${ticket.category} / ${ticket.channel}`)}
+        ${ticketMetaItem("Impact / Urgency", `${ticket.impact} / ${ticket.urgency}`)}
+        ${ticketMetaItem("Created", formatTicketDateTime(ticket.createdAt))}
+        ${ticketMetaItem("24-hour deadline", formatTicketDateTime(ticket.dueAt))}
+        ${ticketMetaItem("SLA", `${slaStatusText(ticket)}${ticket.slaPauseReason ? ` — ${ticket.slaPauseReason}` : ""}`)}
+        ${ticket.resolvedAt ? ticketMetaItem("Resolved", formatTicketDateTime(ticket.resolvedAt)) : ""}
+        ${ticket.reopenUntil ? ticketMetaItem("Reopen until", formatTicketDateTime(ticket.reopenUntil)) : ""}
+        ${ticket.closedAt ? ticketMetaItem("Closed", formatTicketDateTime(ticket.closedAt)) : ""}
+      </div>
+    </section>
     ${supportControls}
     ${requesterControls}
     ${assignmentControls}
+    <section class="ticket-content-focus" aria-label="Ticket content">
+      <h2>${escapeHtml(ticket.title)}</h2>
+      <p>${escapeHtml(ticket.description)}</p>
+    </section>
     <div class="detail-section">
       <h2>Comments</h2>
       ${
         ticket.comments
-          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(comment.at)}${comment.internal ? " | internal" : ""}</span></p>`)
+          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(formatTicketDateTime(comment.at))}${comment.internal ? " | internal" : ""}</span></p>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
     ${attachmentsEnabled ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
-      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(item.createdAt)}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
+      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(formatTicketDateTime(item.createdAt))}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
     </div>` : ""}
-    <div class="detail-section">
-      <div class="panel-heading">
-        <h2>History</h2>
-        <button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button>
-      </div>
-      ${ticket.history.slice(-4).map((item) => `<p class="meta">${escapeHtml(item.at)} | ${escapeHtml(item.actorName || personName(item.actorId))} | ${escapeHtml(item.action)}</p>`).join("")}
-    </div>
+    <div class="detail-section history-action-row"><button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button></div>
   </div>`;
   byId("ticketDetail").querySelectorAll("[data-status]").forEach((button) => {
     button.addEventListener("click", () => updateTicketStatus(ticket.id, button.dataset.status));
@@ -1450,6 +1451,22 @@ async function updateTicketStatus(ticketId, status) {
   } catch (error) {
     notify(error.message);
   }
+}
+
+function ticketMetaItem(label, value) {
+  return `<div class="ticket-meta-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "-")}</strong></div>`;
+}
+
+function formatTicketDateTime(value) {
+  if (!value) return "-";
+  const normalized = String(value).includes("T") ? String(value) : String(value).replace(" ", "T");
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const timeZone = state.timeSettings?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return date.toLocaleString("en-GB", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true, timeZone,
+  });
 }
 
 function markTicketResolved(ticket) {
@@ -3302,7 +3319,7 @@ function openHistoryDialog(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   byId("historyDialogTitle").textContent = `${ticket.id} History`;
   byId("historyList").innerHTML = ticket.history
-    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(item.at)} | ${escapeHtml(personName(item.actorId))}</p></article>`)
+    .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(formatTicketDateTime(item.at))} | ${escapeHtml(item.actorName || personName(item.actorId))}</p></article>`)
     .join("");
   byId("editHistory").hidden = true;
   showDialog("historyDialog", context);
