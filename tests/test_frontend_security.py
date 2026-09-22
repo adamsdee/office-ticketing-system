@@ -93,6 +93,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('id="mobileNotificationBell"', self.html)
     self.assertIn('id="mobileMenuPanel" class="sidebar-menu"', self.html)
     self.assertIn('class="mobile-footer"', self.html)
+    self.assertIn('&copy; 2026 BuyBetter. IT Department.', self.html)
     self.assertIn("function toggleMobileMenu(event)", self.javascript)
     self.assertIn("function closeMobileMenuFromOutside(event)", self.javascript)
     self.assertIn('document.querySelectorAll("[data-notification-toggle]")', self.javascript)
@@ -100,6 +101,8 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn(".sidebar.mobile-menu-open .sidebar-menu", mobile_css)
     self.assertRegex(mobile_css, r"\.notification-dropdown\s*\{[^}]*position:\s*fixed;")
     self.assertRegex(mobile_css, r"\.notification-dropdown\s*\{[^}]*left:\s*12px;[^}]*right:\s*12px;")
+    self.assertRegex(mobile_css, r"\.workspace\s*\{[^}]*display:\s*flex;[^}]*min-height:\s*calc\(100dvh - 62px\);")
+    self.assertRegex(mobile_css, r"\.workspace > \.active-view\s*\{[^}]*flex:\s*1 0 auto;")
 
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
