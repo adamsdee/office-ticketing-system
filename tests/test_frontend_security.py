@@ -190,6 +190,15 @@ class FrontendSecurityTests(unittest.TestCase):
     mobile_css = self.css.split("@media (max-width: 720px)", 1)[1]
     self.assertRegex(mobile_css, r"\.people-detail-layer\s*\{[^}]*width:\s*100vw;")
 
+  def test_people_detail_downloads_are_combined_into_one_action(self):
+    detail_markup = self.javascript.split('byId("peopleDetailContent").innerHTML', 1)[1].split('byId("peopleDetailLayer").classList.remove', 1)[0]
+    self.assertEqual(detail_markup.count("data-download-user"), 1)
+    self.assertIn("Download All Details", detail_markup)
+    self.assertIn("Send Password Reset", detail_markup)
+    self.assertIn('const filename = `${person.username || person.id}-all-details.txt`', self.javascript)
+    self.assertIn('const historyLines = ["", "Ticket History"', self.javascript)
+    self.assertIn('const activityLines = ["", "Activity"', self.javascript)
+
   def test_asset_assignment_fields_and_conditional_return_date_are_required(self):
     for element_id in ("assetDevice", "assetBrandModel", "assetSerialNumber", "assetOs", "assetStatus", "assetCondition", "assetCurrentUser", "assetAssignedDate"):
       self.assertRegex(self.html, rf'id="{element_id}"[^>]*required')

@@ -2333,10 +2333,7 @@ function renderPeopleDetailLayer() {
       </div>
     </div>
     <div class="detail-actions">
-      <button class="secondary-action" type="button" data-download-user="details">Download Details</button>
-      <button class="secondary-action" type="button" data-download-user="history">Download History</button>
-      <button class="secondary-action" type="button" data-download-user="activity">Download Activity</button>
-      <button class="secondary-action" type="button" data-download-user="all">Download All</button>
+      <button class="secondary-action" type="button" data-download-user>Download All Details</button>
       ${canManage() ? `<button class="primary-action" type="button" data-reset-password="${escapeAttribute(person.id)}">Send Password Reset</button>` : ""}
     </div>
     <section class="detail-section">
@@ -2351,9 +2348,7 @@ function renderPeopleDetailLayer() {
       <div class="history-list compact-history">${logs.map((log) => `<article class="history-item"><strong>${escapeHtml(formatActionName(log.action))}</strong><p>${escapeHtml(log.details)}</p><p class="meta">${escapeHtml(log.at)}</p></article>`).join("") || emptyState("No activity logs for this user.")}</div>
     </section>`;
   byId("peopleDetailLayer").classList.remove("is-hidden");
-  byId("peopleDetailContent").querySelectorAll("[data-download-user]").forEach((button) => {
-    button.addEventListener("click", () => downloadUserDetail(person.id, button.dataset.downloadUser));
-  });
+  byId("peopleDetailContent").querySelector("[data-download-user]")?.addEventListener("click", () => downloadUserDetail(person.id));
   byId("peopleDetailContent").querySelector("[data-reset-password]")?.addEventListener("click", () => sendPasswordResetLink(person.id));
 }
 
@@ -2380,21 +2375,18 @@ function userActivityLogs(personId) {
   return visibleActivityLogs().filter((log) => log.actorId === personId);
 }
 
-function downloadUserDetail(personId, type) {
+function downloadUserDetail(personId) {
   const person = state.people.find((item) => item.id === personId);
   if (!person || !canViewPersonDetail(personId)) return notify("You cannot download this user's details.");
-  const filename = `${person.username || person.id}-${type}.txt`;
-  downloadText(filename, userDetailText(person, type));
-  logActivity(currentUser().id, "user_detail_downloaded", `Downloaded ${type} for ${fullName(person)}`);
+  const filename = `${person.username || person.id}-all-details.txt`;
+  downloadText(filename, userDetailText(person));
+  logActivity(currentUser().id, "user_detail_downloaded", `Downloaded all details for ${fullName(person)}`);
 }
 
-function userDetailText(person, type = "all") {
+function userDetailText(person) {
   const detailLines = [`${fullName(person)} (${person.id})`, "", ...personDetailRows(person).map(([label, value]) => `${label}: ${value || "-"}`)];
   const historyLines = ["", "Ticket History", ...userTickets(person.id).map((ticket) => `${ticket.id} | ${ticket.status} | ${ticket.createdAt} | ${ticket.title}`)];
   const activityLines = ["", "Activity", ...userActivityLogs(person.id).map((log) => `${log.at} | ${formatActionName(log.action)} | ${log.details}`)];
-  if (type === "details") return detailLines.join("\n");
-  if (type === "history") return historyLines.join("\n");
-  if (type === "activity") return activityLines.join("\n");
   return [...detailLines, ...historyLines, ...activityLines].join("\n");
 }
 
