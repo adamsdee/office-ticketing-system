@@ -312,13 +312,14 @@
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
             </section>
-            <section class="panel">
-              <div class="panel-heading">
-                <h2>Activity Details</h2>
-                <span class="hint">Click a log to inspect it</span>
-              </div>
+          </div>
+          <div id="activityDetailLayer" class="ticket-detail-layer activity-detail-layer is-hidden" aria-hidden="true">
+            <button class="ticket-detail-backdrop" type="button" data-close-activity-detail aria-label="Close activity details"></button>
+            <aside class="ticket-detail-drawer activity-detail-drawer" role="dialog" aria-modal="true" aria-label="Activity details">
+              <button id="closeActivityDetail" class="icon-button detail-close" type="button" aria-label="Close activity details">x</button>
+              <div class="panel-heading activity-detail-heading"><h2>Activity Details</h2></div>
               <div id="activityLogDetail" class="activity-log-detail"></div>
-            </section>
+            </aside>
           </div>
           <section class="panel operations-summary-panel">
             <div class="panel-heading">

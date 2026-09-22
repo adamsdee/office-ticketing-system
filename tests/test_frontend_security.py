@@ -23,6 +23,17 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("transition: none !important", self.css)
     self.assertNotRegex(self.css, r"(?m)^\s*(?:animation|transition|transform)\s*:(?!\s*none\s*!important)")
 
+  def test_backend_activity_details_use_the_ticket_drawer_pattern(self):
+    self.assertIn('id="activityDetailLayer" class="ticket-detail-layer activity-detail-layer is-hidden"', self.html)
+    self.assertIn('class="ticket-detail-drawer activity-detail-drawer"', self.html)
+    self.assertIn("data-close-activity-detail", self.html)
+    self.assertNotRegex(self.html, r'<div class="backend-layout">(?s:.*?)<section class="panel">(?s:.*?)<section class="panel">')
+    self.assertIn("let activityDetailOpen = false", self.javascript)
+    self.assertIn("function closeActivityDetailLayer", self.javascript)
+    self.assertIn("activityDetailOpen = true", self.javascript)
+    self.assertIn('byId("closeActivityDetail").focus()', self.javascript)
+    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*grid-template-columns:\s*1fr;")
+
   def test_ticket_detail_drawer_prioritizes_content_and_hides_inline_history(self):
     detail = self.javascript.split('byId("ticketDetail").innerHTML', 1)[1].split('byId("ticketDetail").querySelectorAll', 1)[0]
     self.assertLess(detail.index('class="ticket-summary"'), detail.index('class="ticket-content-focus"'))

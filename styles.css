@@ -612,7 +612,7 @@ h2 {
 .settings-grid,
 .backend-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 320px), 0.85fr);
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
@@ -741,12 +741,6 @@ h2 {
 .backend-layout > .panel:first-child {
   display: flex;
   flex-direction: column;
-}
-
-.backend-layout > .panel:nth-child(2) {
-  position: sticky;
-  top: 16px;
-  overflow-y: auto;
 }
 
 .dashboard-clock {
@@ -945,6 +939,15 @@ h2 {
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.activity-detail-heading {
+  margin: 6px 0 18px;
+}
+
+.activity-detail-drawer .activity-log-detail {
+  display: grid;
+  gap: 0;
 }
 
 .activity-log-searchbar {

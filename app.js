@@ -282,6 +282,7 @@ const defaultState = {
 let state = loadState();
 let ticketDetailOpen = false;
 let lastTicketTrigger = null;
+let activityDetailOpen = false;
 let clockTimer = null;
 let syncTimer = null;
 let backendAvailable = location.protocol.startsWith("http");
@@ -768,6 +769,8 @@ function bindEvents() {
   byId("ticketSearch").addEventListener("input", renderTickets);
   byId("closeTicketDetail").addEventListener("click", closeTicketDetailLayer);
   byId("ticketDetailLayer").querySelector("[data-close-ticket-detail]").addEventListener("click", closeTicketDetailLayer);
+  byId("closeActivityDetail").addEventListener("click", closeActivityDetailLayer);
+  byId("activityDetailLayer").querySelector("[data-close-activity-detail]").addEventListener("click", closeActivityDetailLayer);
   byId("saveTicket").addEventListener("click", saveTicket);
   byId("addAsset").addEventListener("click", openCreateAssetDialog);
   byId("saveAsset").addEventListener("click", saveAsset);
@@ -819,6 +822,7 @@ function bindEvents() {
     if (event.key === "Escape") {
       closePeopleDetailLayer();
       closeTicketDetailLayer();
+      closeActivityDetailLayer();
     }
   });
   byId("addArticle").addEventListener("click", createKnowledgeArticle);
@@ -3034,7 +3038,7 @@ function renderBackend() {
   renderActivityLogFilters(visibleLogs);
   const logs = filteredActivityLogs(visibleLogs);
   const orderedLogs = logs.slice().reverse();
-  if (!orderedLogs.some((log) => log.id === state.activeActivityLogId)) state.activeActivityLogId = orderedLogs[0]?.id || null;
+  if (activityDetailOpen && !orderedLogs.some((log) => log.id === state.activeActivityLogId)) closeActivityDetailLayer(false);
   const metrics = [
     ["Total Users", currentRole() === "admin" ? state.people.filter((person) => person.role !== "super_admin").length : state.people.length, "var(--primary)"],
     ["All Tickets", allTickets.length, "var(--teal)"],
@@ -3047,7 +3051,7 @@ function renderBackend() {
     .join("");
   byId("activityLogList").innerHTML = orderedLogs.map((log) => renderActivityLogItem(log, log.id === state.activeActivityLogId)).join("") || emptyState("No activity logs visible.");
   byId("activityLogList").querySelectorAll("[data-log-id]").forEach((button) => button.addEventListener("click", () => selectActivityLog(button.dataset.logId)));
-  renderActivityLogDetail(orderedLogs.find((log) => log.id === state.activeActivityLogId));
+  renderActivityLogDetail(activityDetailOpen ? orderedLogs.find((log) => log.id === state.activeActivityLogId) : null);
   byId("operationsSummary").innerHTML = [
     ["Backend Scope", currentRole() === "super_admin" ? "All users, tickets, history, and logs" : "All non-Super Admin users, tickets, and logs"],
     ["History Control", currentRole() === "super_admin" ? "Can edit and download ticket history" : "Can download ticket history only"],
@@ -3125,14 +3129,32 @@ function renderActivityLogItem(log, selected = false) {
 
 function selectActivityLog(logId) {
   state.activeActivityLogId = logId;
+  activityDetailOpen = true;
   renderBackend();
+  byId("closeActivityDetail").focus();
+}
+
+function closeActivityDetailLayer(restoreFocus = true) {
+  const selectedId = state.activeActivityLogId;
+  activityDetailOpen = false;
+  state.activeActivityLogId = null;
+  byId("activityDetailLayer").classList.add("is-hidden");
+  byId("activityDetailLayer").setAttribute("aria-hidden", "true");
+  byId("activityLogDetail").innerHTML = "";
+  const trigger = selectedId ? [...byId("activityLogList").querySelectorAll("[data-log-id]")].find((item) => item.dataset.logId === selectedId) : null;
+  trigger?.classList.remove("selected-log");
+  if (restoreFocus) trigger?.focus();
 }
 
 function renderActivityLogDetail(log) {
   if (!log) {
-    byId("activityLogDetail").innerHTML = emptyState("Select an activity log to see full details.");
+    byId("activityDetailLayer").classList.add("is-hidden");
+    byId("activityDetailLayer").setAttribute("aria-hidden", "true");
+    byId("activityLogDetail").innerHTML = "";
     return;
   }
+  byId("activityDetailLayer").classList.remove("is-hidden");
+  byId("activityDetailLayer").setAttribute("aria-hidden", "false");
   const actor = personById(log.actorId);
   const rows = [
     ["Log ID", log.id],
@@ -3141,7 +3163,7 @@ function renderActivityLogDetail(log) {
     ["Role", actor ? roles[actor.role]?.label || titleCase(actor.role) : "Unknown"],
     ["Department", actor?.department || "-"],
     ["Team", actor?.team || "-"],
-    ["Date & Time", log.at],
+    ["Date & Time", formatTicketDateTime(log.at)],
     ["Full Details", log.details],
   ];
   byId("activityLogDetail").innerHTML = rows
