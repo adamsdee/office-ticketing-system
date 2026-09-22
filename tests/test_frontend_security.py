@@ -46,6 +46,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('["open", "Open", values.open', self.javascript)
     self.assertIn('["assigned", "Assigned", values.assigned', self.javascript)
 
+  def test_account_and_page_headers_omit_redundant_role_labels(self):
+    self.assertNotIn("Signed in as", self.html)
+    self.assertNotIn('id="eyebrow"', self.html)
+    self.assertNotIn('byId("eyebrow")', self.javascript)
+    self.assertIn('id="signedInName"', self.html)
+    self.assertIn('id="signedInRole"', self.html)
+    self.assertIn('id="pageTitle"', self.html)
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",

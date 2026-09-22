@@ -1044,7 +1044,6 @@ function renderCurrentView() {
   document.querySelectorAll(".view").forEach((view) => view.classList.remove("active-view"));
   byId(`view-${state.activeView}`).classList.add("active-view");
   byId("pageTitle").textContent = viewLabels[state.activeView];
-  byId("eyebrow").textContent = roles[currentRole()].label;
   byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
   byId("resetDemo").hidden = !canManage();
   renderClock();
