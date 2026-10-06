@@ -1404,6 +1404,20 @@ def mark_notification_read(notification_id: str, user: User = Depends(get_active
   db.commit()
 
 
+@app.post("/api/notifications/ticket/{ticket_id}/read", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def mark_ticket_notifications_read(ticket_id: str, user: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  db.execute(update(Notification).where(
+    Notification.user_id == user.id,
+    Notification.entity_type == "ticket",
+    Notification.entity_id == ticket.id,
+    Notification.read_at.is_(None),
+  ).values(read_at=utcnow()))
+  db.commit()
+
+
 @app.get("/api/audit")
 def list_audit(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 100, offset: int = 0):
   require_roles(user, "super_admin", "admin")

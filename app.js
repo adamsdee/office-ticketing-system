@@ -1343,6 +1343,7 @@ function renderQueueItem(ticket) {
 function openTicketFromQueue(ticketId) {
   state.activeTicketId = ticketId;
   ticketDetailOpen = true;
+  markTicketNotificationsRead(ticketId);
   state.ticketFilter = "all";
   if (byId("ticketSearch")) byId("ticketSearch").value = "";
   switchView("tickets");
@@ -1389,6 +1390,7 @@ function renderTickets() {
     const openRow = () => {
       state.activeTicketId = row.dataset.ticket;
       ticketDetailOpen = true;
+      markTicketNotificationsRead(row.dataset.ticket);
       lastTicketTrigger = row;
       saveState();
       renderTickets();
@@ -1405,6 +1407,19 @@ function renderTickets() {
   });
   if (!tickets.some((ticket) => ticket.id === state.activeTicketId)) closeTicketDetailLayer(false);
   renderTicketDetail();
+}
+
+function markTicketNotificationsRead(ticketId) {
+  const unreadItems = (state.notifications || []).filter((item) => !item.readAt && item.entityType === "ticket" && item.entityId === ticketId);
+  if (!unreadItems.length) return;
+  const readAt = new Date().toISOString();
+  unreadItems.forEach((item) => { item.readAt = readAt; });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  renderNotifications();
+  apiRequest(`/api/notifications/ticket/${encodeURIComponent(ticketId)}/read`, { method: "POST" }).catch(() => {
+    unreadItems.forEach((item) => { item.readAt = null; });
+    renderNotifications();
+  });
 }
 
 function closeTicketDetailLayer(restoreFocus = true) {

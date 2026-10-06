@@ -732,6 +732,14 @@ class ProductionApiTests(unittest.TestCase):
     self.assertTrue(any(title.startswith("New reply:") for title in requester_notification_titles))
     self.assertTrue(any(title.startswith("Ticket updated:") for title in requester_notification_titles))
     self.assertFalse(any(title.startswith("Internal note:") for title in requester_notification_titles))
+    cleared = self.client.post(
+      f"/api/notifications/ticket/{ticket_id}/read",
+      headers={"X-CSRF-Token": requester_csrf},
+    )
+    self.assertEqual(cleared.status_code, 204, cleared.text)
+    ticket_notifications = [item for item in self.client.get("/api/notifications").json() if item["entityId"] == ticket_id]
+    self.assertTrue(ticket_notifications)
+    self.assertTrue(all(item["readAt"] for item in ticket_notifications))
     self.assertEqual(len(visible_ticket["attachments"]), 1)
     download = self.client.get(f"/api/tickets/{ticket_id}/attachments/{attachment.json()['id']}")
     self.assertEqual(download.status_code, 200, download.text)

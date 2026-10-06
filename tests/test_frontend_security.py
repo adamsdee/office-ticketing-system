@@ -338,6 +338,10 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertNotIn('${escapeHtml(roles[person.role].label)} - ${escapeHtml(fullName(person))}', self.javascript)
     self.assertIn('payload.notifications?.length', self.javascript)
     self.assertIn('newItems.length) playNotificationSound()', self.javascript)
+    self.assertIn("function markTicketNotificationsRead(ticketId)", self.javascript)
+    self.assertIn('markTicketNotificationsRead(row.dataset.ticket)', self.javascript)
+    self.assertIn('markTicketNotificationsRead(ticketId)', self.javascript)
+    self.assertIn('/api/notifications/ticket/${encodeURIComponent(ticketId)}/read', self.javascript)
 
   def test_native_browser_prompts_are_replaced_project_wide(self):
     self.assertNotRegex(self.javascript, r"\b(?:prompt|confirm|alert)\s*\(")
