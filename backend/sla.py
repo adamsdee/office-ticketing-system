@@ -11,6 +11,10 @@ from .models import EmailOutbox, JobLease, Notification, Ticket, TicketHistory, 
 ACTIVE_STATUSES = {"Waiting", "Open", "Waiting for User", "Reopened"}
 
 
+def ticket_label(ticket: Ticket) -> str:
+  return f"TK-{ticket.display_number:02d}" if ticket.display_number else ticket.id
+
+
 def ensure_notification(db: Session, user_id: str, kind: str, title: str, body: str, ticket_id: str) -> bool:
   exists = db.scalar(select(Notification.id).where(
     Notification.user_id == user_id,
@@ -66,18 +70,18 @@ def process_sla(db: Session, *, owner: str | None = None) -> dict[str, int]:
     for ticket in active:
       recipients = {ticket.assigned_to_id} if ticket.assigned_to_id else {user.id for user in admins}
       for user_id in recipients - {None}:
-        if ensure_notification(db, user_id, "ticket_late", f"Ticket {ticket.id} is late", ticket.title, ticket.id):
+        if ensure_notification(db, user_id, "ticket_late", f"Ticket {ticket_label(ticket)} is late", ticket.title, ticket.id):
           counts["late_notifications"] += 1
           user = db.get(User, user_id)
           if user and user.email:
-            queue_email(db, user.email, f"Late ticket: {ticket.id}", f"{ticket.title}\n\nThis ticket has passed its treatment deadline.", "ticket_late", ticket.id)
+            queue_email(db, user.email, f"Late ticket: {ticket_label(ticket)}", f"{ticket.title}\n\nThis ticket has passed its treatment deadline.", "ticket_late", ticket.id)
     resolved = db.scalars(select(Ticket).where(Ticket.status == "Resolved", Ticket.resolved_at.is_not(None), Ticket.resolved_at <= now - timedelta(hours=24)))
     for ticket in resolved:
       ticket.status = "Closed"
       ticket.closed_at = now
       db.add(TicketHistory(ticket_id=ticket.id, actor_id=None, action="Auto-closed after 24-hour requester confirmation window", details={"source": "sla_job"}))
       if ticket.requester_id:
-        ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket.id} was closed", ticket.title, ticket.id)
+        ensure_notification(db, ticket.requester_id, "ticket_auto_closed", f"Ticket {ticket_label(ticket)} was closed", ticket.title, ticket.id)
       counts["closed_tickets"] += 1
     db.commit()
     return counts

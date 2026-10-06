@@ -334,7 +334,8 @@ def ticket_dict(ticket: Ticket) -> dict:
   reopen_anchor = ticket.closed_at if ticket.status == "Closed" else ticket.resolved_at if ticket.status == "Resolved" else None
   reopen_until = reopen_anchor + timedelta(hours=24) if reopen_anchor else None
   return {
-    "id": ticket.id, "title": ticket.title, "description": ticket.description,
+    "id": ticket.id, "displayId": f"TK-{ticket.display_number:02d}" if ticket.display_number else ticket.id,
+    "title": ticket.title, "description": ticket.description,
     "requesterId": ticket.requester_id, "assignedToId": ticket.assigned_to_id,
     "category": ticket.category, "priority": ticket.priority, "impact": ticket.impact,
     "urgency": ticket.urgency, "channel": ticket.channel, "team": ticket.team,
@@ -361,6 +362,32 @@ def client_user(user: User) -> dict:
 def user_display_name(db: Session, user_id: str | None) -> str:
   user = db.get(User, user_id) if user_id else None
   return f"{user.first_name} {user.last_name}" if user else "Former user"
+
+
+def notify_ticket_participants(db: Session, ticket: Ticket, actor: User, title: str, body: str, *, include_requester: bool = True, extra_user_ids: set[str] | None = None) -> None:
+  """Create a fresh bell notification for each relevant ticket participant."""
+  recipient_ids = set(extra_user_ids or set())
+  if include_requester:
+    recipient_ids.add(ticket.requester_id)
+  if ticket.assigned_to_id:
+    recipient_ids.add(ticket.assigned_to_id)
+  else:
+    recipient_ids.update(db.scalars(select(User.id).where(
+      User.role.in_(["super_admin", "admin"]), User.active.is_(True), User.archived.is_(False),
+    )))
+  recipient_ids.discard(actor.id)
+  recipient_ids.discard(None)
+  for user_id in recipient_ids:
+    db.add(Notification(user_id=user_id, kind="ticket_updated", title=title, body=body, entity_type="ticket", entity_id=ticket.id))
+
+
+def notification_dict(item: Notification) -> dict:
+  return {
+    "id": item.id, "kind": item.kind, "title": item.title, "body": item.body,
+    "entityType": item.entity_type, "entityId": item.entity_id,
+    "readAt": item.read_at.isoformat() if item.read_at else None,
+    "createdAt": item.created_at.isoformat(),
+  }
 
 
 def client_asset(item: Asset) -> dict:
@@ -447,6 +474,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     assets = [client_asset(item) for item in db.scalars(select(Asset).where(Asset.archived_at.is_(None)).order_by(Asset.created_at.desc()))]
   settings_rows = {item.key: item.value for item in db.scalars(select(AppSetting))} if user.role in MANAGER_ROLES else {}
   audit_rows = audit_rows_for(db, user)
+  notifications = list(db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(100)))
   return {
     "currentUser": client_user(user), "people": [client_user(item) for item in people],
     "tickets": [client_ticket(db, item, user) for item in tickets], "assets": assets,
@@ -456,6 +484,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
     "lookupLists": custom_lookup_lists(db) if user.role in MANAGER_ROLES else [],
+    "notifications": [notification_dict(item) for item in notifications],
     "capabilities": {"attachments": settings.attachments_enabled},
     "serverTime": server_time.isoformat(),
   }
@@ -494,6 +523,9 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
       "assetCounterConfig": rows.get("assetCounterConfig", {}).get("values", []),
       "lookupLists": custom_lookup_lists(db),
     }
+  notifications = list(db.scalars(select(Notification).where(
+    Notification.user_id == user.id, Notification.created_at > since,
+  ).order_by(Notification.created_at)))
   return {
     "serverTime": server_time.isoformat(),
     "tickets": [client_ticket(db, item, user) for item in tickets],
@@ -506,6 +538,7 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
     "lookupOptions": lookup_options if user.role in MANAGER_ROLES else None,
     "activityLogs": audit_rows_for(db, user, since=since),
     "settings": settings_payload,
+    "notifications": [notification_dict(item) for item in notifications],
   }
 
 
@@ -536,7 +569,8 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
     }
     assignee = min(admins, key=lambda admin: (loads[admin.id], admin.first_name, admin.last_name))
   ticket = Ticket(
-    id=new_id("TK"), requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
+    id=new_id("TK"), display_number=(db.scalar(select(func.max(Ticket.display_number))) or 0) + 1,
+    requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
     status="Waiting", due_at=now + timedelta(hours=24),
     **normalized,
   )
@@ -544,8 +578,9 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Created ticket", details={}))
   record_audit(db, request, user, "ticket.created", "ticket", ticket.id, after=normalized)
   if assignee:
-    ensure_notification(db, assignee.id, "ticket_assigned", f"Ticket {ticket.id} assigned to you", ticket.title, ticket.id)
-    queue_email(db, assignee.email, f"Ticket assigned: {ticket.id}", f"{ticket.title}\n\nPriority: {ticket.priority}", "ticket_assigned", ticket.id)
+    display_id = f"TK-{ticket.display_number:02d}"
+    ensure_notification(db, assignee.id, "ticket_assigned", f"Ticket {display_id} assigned to you", ticket.title, ticket.id)
+    queue_email(db, assignee.email, f"Ticket assigned: {display_id}", f"{ticket.title}\n\nPriority: {ticket.priority}", "ticket_assigned", ticket.id)
   db.commit()
   db.refresh(ticket)
   return ticket_dict(ticket)
@@ -561,6 +596,8 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
   if ticket.version != payload.version:
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
   before = ticket_dict(ticket)
+  previous_assignee_id = ticket.assigned_to_id
+  update_descriptions = []
   if payload.status and payload.status != ticket.status:
     if ticket.status == "Waiting" and payload.status == "Open":
       raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Waiting tickets become Open when an Admin or Super Admin opens the ticket")
@@ -575,14 +612,21 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
     if payload.status == "Closed":
       ticket.closed_at = utcnow()
     db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action=f"Status changed from {old_status} to {payload.status}", details={}))
+    update_descriptions.append(f"Status changed from {old_status} to {payload.status}")
   if "assigned_to_id" in payload.model_fields_set:
     assignee = db.get(User, payload.assigned_to_id) if payload.assigned_to_id else None
     if payload.assigned_to_id and (not assignee or assignee.role not in {"super_admin", "admin", "team_lead"} or not assignee.active or assignee.archived):
       raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Assignee must be an active support account")
     ticket.assigned_to_id = payload.assigned_to_id
+    update_descriptions.append(f"Assigned to {user_display_name(db, payload.assigned_to_id) if payload.assigned_to_id else 'no one'}")
   if payload.closure_reason is not None:
     ticket.closure_reason = payload.closure_reason.strip()
   try:
+    notify_ticket_participants(
+      db, ticket, user, f"Ticket updated: {ticket.title}",
+      "; ".join(update_descriptions) or "Ticket details were updated.",
+      extra_user_ids={previous_assignee_id} if previous_assignee_id else None,
+    )
     record_audit(db, request, user, "ticket.updated", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
     db.commit()
   except StaleDataError as exc:
@@ -610,6 +654,7 @@ def open_waiting_ticket(ticket_id: str, payload: TicketAction, request: Request,
     ticket_id=ticket.id, actor_id=actor.id,
     action="Status changed from Waiting to Open when ticket was opened", details={},
   ))
+  notify_ticket_participants(db, ticket, actor, f"Ticket opened: {ticket.title}", "Status changed from Waiting to Open.")
   record_audit(db, request, actor, "ticket.opened", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
   try:
     db.commit()
@@ -631,6 +676,11 @@ def add_comment(ticket_id: str, payload: CommentCreate, request: Request, user: 
   ticket.updated_at = utcnow()
   db.add(comment)
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Added internal note" if payload.internal else "Added comment", details={"comment_id": comment.id}))
+  notify_ticket_participants(
+    db, ticket, user, f"{'Internal note' if payload.internal else 'New reply'}: {ticket.title}",
+    "A support-only internal note was added." if payload.internal else f"{user_display_name(db, user.id)} added a reply.",
+    include_requester=not payload.internal,
+  )
   record_audit(db, request, user, "ticket.comment_created", "ticket", ticket.id, after={"comment_id": comment.id, "internal": payload.internal})
   db.commit()
   return {
@@ -677,6 +727,7 @@ async def upload_attachment(
   try:
     db.flush()
     db.add(TicketHistory(ticket_id=ticket.id, actor_id=user.id, action="Added attachment", details={"attachment_id": attachment.id, "name": original_name}))
+    notify_ticket_participants(db, ticket, user, f"New attachment: {ticket.title}", f"{user_display_name(db, user.id)} added {original_name}.")
     record_audit(db, request, user, "ticket.attachment_created", "ticket_attachment", attachment.id, after={
       "ticket_id": ticket.id, "name": original_name, "size_bytes": len(content), "sha256": attachment.sha256, "scan_status": scan_status,
     })
@@ -724,6 +775,7 @@ def pause_ticket(ticket_id: str, payload: TicketAction, request: Request, actor:
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A pause reason is required")
   ticket.timer_paused_at = utcnow()
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="SLA timer paused", details={"reason": payload.reason.strip()}))
+  notify_ticket_participants(db, ticket, actor, f"SLA paused: {ticket.title}", payload.reason.strip())
   record_audit(db, request, actor, "ticket.timer_paused", "ticket", ticket.id, after={"reason": payload.reason.strip()})
   db.commit()
   db.refresh(ticket)
@@ -747,6 +799,7 @@ def resume_ticket(ticket_id: str, payload: TicketAction, request: Request, actor
   ticket.due_at = ticket.due_at + timedelta(seconds=elapsed)
   ticket.timer_paused_at = None
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="SLA timer resumed", details={"paused_seconds": elapsed}))
+  notify_ticket_participants(db, ticket, actor, f"SLA resumed: {ticket.title}", "The ticket SLA timer was resumed.")
   record_audit(db, request, actor, "ticket.timer_resumed", "ticket", ticket.id, after={"paused_seconds": elapsed})
   db.commit()
   db.refresh(ticket)
@@ -771,6 +824,7 @@ def reopen_ticket(ticket_id: str, payload: TicketAction, request: Request, actor
   ticket.treated_at = None
   ticket.due_at = utcnow() + timedelta(hours=24)
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action=f"Ticket reopened by requester from {previous_status}", details={"reason": payload.reason or ""}))
+  notify_ticket_participants(db, ticket, actor, f"Ticket reopened: {ticket.title}", payload.reason or "The requester reopened this ticket.")
   record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or "", "previous_status": previous_status})
   db.commit()
   db.refresh(ticket)
@@ -1338,7 +1392,7 @@ def update_setting(key: str, payload: SettingUpdate, request: Request, actor: Us
 @app.get("/api/notifications")
 def list_notifications(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 50):
   rows = db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(min(max(limit, 1), 100)))
-  return [{"id": row.id, "kind": row.kind, "title": row.title, "body": row.body, "entityType": row.entity_type, "entityId": row.entity_id, "readAt": row.read_at.isoformat() if row.read_at else None, "createdAt": row.created_at.isoformat()} for row in rows]
+  return [notification_dict(row) for row in rows]
 
 
 @app.post("/api/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])

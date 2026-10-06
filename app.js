@@ -80,6 +80,7 @@ const defaultState = {
     dateTo: "",
   },
   activeHistoryTicketId: null,
+  notifications: [],
   assetCounterConfig: ["Laptop", "Mobile Phone", "POS"],
   notificationSettings: {
     emailEnabled: false,
@@ -290,8 +291,8 @@ let syncTimer = null;
 let backendAvailable = location.protocol.startsWith("http");
 let backendVersion = null;
 let applyingRemoteState = false;
-let lastNotificationCount = 0;
 let notificationsInitialized = false;
+let knownNotificationIds = new Set();
 let audioContext = null;
 let csrfToken = "";
 let attachmentsEnabled = false;
@@ -407,6 +408,7 @@ function normalizeState(savedState, includePrototypeData = true) {
     people,
     tickets,
     assets,
+    notifications: savedState.notifications || [],
     activityLogs: includePrototypeData
       ? (savedState.activityLogs?.length ? savedState.activityLogs : base.activityLogs)
       : (savedState.activityLogs || []),
@@ -688,7 +690,7 @@ function applyIncrementalSync(payload) {
   const hasRenderableChanges = Boolean(
     payload.people?.length || payload.tickets?.length || payload.assets?.length || payload.articles?.length || payload.archivedArticleIds?.length
     || payload.archivedAssetIds?.length || payload.activityLogs?.length || payload.lookups !== null
-    || payload.settings !== null
+    || payload.settings !== null || payload.notifications?.length
   );
   syncCursor = payload.serverTime || syncCursor;
   if (!hasRenderableChanges) return;
@@ -703,6 +705,7 @@ function applyIncrementalSync(payload) {
     articles: mergeRecords(state.articles.filter((item) => !archivedArticles.has(item.id)), payload.articles),
     lookups: payload.lookups || state.lookups,
     activityLogs: mergeRecords(state.activityLogs, payload.activityLogs).slice(-250),
+    notifications: mergeRecords(state.notifications, payload.notifications).slice(-100),
     notificationSettings: settingsUpdate.notificationSettings || state.notificationSettings,
     timeSettings: settingsUpdate.timeSettings || state.timeSettings,
     assetCounterConfig: settingsUpdate.assetCounterConfig || state.assetCounterConfig,
@@ -736,6 +739,7 @@ function applyBootstrap(payload) {
       articles: payload.articles,
       lookups: payload.lookups,
       activityLogs: payload.activityLogs,
+      notifications: payload.notifications,
       notificationSettings: payload.notificationSettings,
       timeSettings: payload.timeSettings,
       assetCounterConfig: payload.assetCounterConfig,
@@ -1014,7 +1018,7 @@ function showLogin() {
   stopRealtimeSync();
   stopClock();
   notificationsInitialized = false;
-  lastNotificationCount = 0;
+  knownNotificationIds = new Set();
   byId("loginScreen").classList.remove("is-hidden");
   byId("loginPassword").type = "password";
   byId("showLoginPassword").checked = false;
@@ -1181,47 +1185,44 @@ function apiErrorMessage(detail) {
 }
 
 function notificationItems() {
-  return scopedTickets()
-    .filter((ticket) => !isTreated(ticket))
-    .sort((a, b) => {
-      if (isLate(a) !== isLate(b)) return isLate(a) ? -1 : 1;
-      return new Date(a.dueAt.replace(" ", "T")) - new Date(b.dueAt.replace(" ", "T"));
-    })
-    .map((ticket) => ({
-      id: ticket.id,
-      title: `${isLate(ticket) ? "Late" : "Unattended"}: ${ticket.title}`,
-      meta: `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`,
-    }));
+  return (state.notifications || []).filter((item) => !item.readAt).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 function renderNotifications() {
   const items = notificationItems();
   const dropdown = byId("notificationDropdown");
-  if (currentUser() && notificationsInitialized && items.length > lastNotificationCount) playNotificationSound();
+  const newItems = items.filter((item) => !knownNotificationIds.has(item.id));
+  if (currentUser() && notificationsInitialized && newItems.length) playNotificationSound();
   notificationsInitialized = true;
-  lastNotificationCount = items.length;
+  knownNotificationIds = new Set((state.notifications || []).map((item) => item.id));
   document.querySelectorAll(".notification-count").forEach((count) => {
     count.textContent = items.length > 99 ? "99+" : String(items.length);
     count.classList.toggle("is-hidden", items.length === 0);
   });
   dropdown.innerHTML = items.length
-    ? `<div class="notification-heading"><strong>Notifications</strong><span>${items.length} unattended</span></div>
+    ? `<div class="notification-heading"><strong>Notifications</strong><span>${items.length} unread</span></div>
       <div class="notification-list">
         ${items
           .map(
-            (item) => `<button type="button" class="notification-item" data-notification-ticket="${escapeAttribute(item.id)}" role="menuitem">
+            (item) => `<button type="button" class="notification-item" data-notification-id="${escapeAttribute(item.id)}" data-notification-ticket="${escapeAttribute(item.entityId || "")}" role="menuitem">
               <strong>${escapeHtml(item.title)}</strong>
-              <span data-notification-meta="${escapeAttribute(item.id)}">${escapeHtml(item.meta)}</span>
+              <span>${escapeHtml(item.body)}${item.entityId ? ` · ${escapeHtml(ticketLabel(state.tickets.find((ticket) => ticket.id === item.entityId) || { id: item.entityId }))}` : ""}</span>
             </button>`,
           )
           .join("")}
       </div>`
     : `<div class="notification-heading"><strong>Notifications</strong><span>All clear</span></div>
-      <div class="notification-empty">No unattended tickets in your scope.</div>`;
+      <div class="notification-empty">You have no unread notifications.</div>`;
   dropdown.querySelectorAll("[data-notification-ticket]").forEach((button) => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
+      const item = state.notifications.find((notification) => notification.id === button.dataset.notificationId);
+      if (item) {
+        item.readAt = new Date().toISOString();
+        renderNotifications();
+        await apiRequest(`/api/notifications/${encodeURIComponent(item.id)}/read`, { method: "POST" }).catch(() => null);
+      }
       closeNotifications();
-      openTicketFromQueue(button.dataset.notificationTicket);
+      if (button.dataset.notificationTicket) openTicketFromQueue(button.dataset.notificationTicket);
     });
   });
 }
@@ -1262,10 +1263,6 @@ function refreshTimeSensitiveUi() {
     element.classList.remove("late-flag", "sla-paused", "sla-resolved", "sla-closed", "sla-running");
     const statusClass = slaPillClass(ticket);
     if (statusClass) element.classList.add(statusClass);
-  });
-  document.querySelectorAll("[data-notification-meta]").forEach((element) => {
-    const ticket = state.tickets.find((item) => item.id === element.dataset.notificationMeta);
-    if (ticket) element.textContent = `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`;
   });
   document.querySelectorAll("[data-reopen-ticket]").forEach((button) => {
     const ticket = state.tickets.find((item) => item.id === button.dataset.reopenTicket);
@@ -1338,7 +1335,7 @@ function renderDashboard() {
 
 function renderQueueItem(ticket) {
   return `<article class="queue-item" data-queue-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" data-tooltip="Open ${escapeAttribute(ticket.id)} in the ticket detail view.">
-    <div><strong>${escapeHtml(ticket.title)}</strong><div class="meta">${escapeHtml(ticket.id)} | ${escapeHtml(ticket.team)} | ${escapeHtml(personName(ticket.requesterId))}</div></div>
+    <div><strong>${escapeHtml(ticket.title)}</strong><div class="meta">${escapeHtml(ticketLabel(ticket))} | ${escapeHtml(ticket.team)} | ${escapeHtml(personName(ticket.requesterId))}</div></div>
     <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${escapeHtml(countdownLabel(ticket))}</span>
   </article>`;
 }
@@ -1377,8 +1374,8 @@ function renderTickets() {
   const tbody = byId("ticketRows");
   tbody.innerHTML = tickets
     .map(
-      (ticket) => `<tr class="${ticketDetailOpen && state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ticket ${escapeAttribute(ticket.id)}">
-        <td data-label="Ticket"><strong>${escapeHtml(ticket.id)}</strong><div class="meta">${escapeHtml(ticket.title)}</div></td>
+      (ticket) => `<tr class="${ticketDetailOpen && state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ${escapeAttribute(ticketLabel(ticket))}: ${escapeAttribute(ticket.title)}">
+        <td data-label="Ticket"><strong class="ticket-list-title">${escapeHtml(ticket.title)}</strong><div class="ticket-list-id">${escapeHtml(ticketLabel(ticket))}</div></td>
         <td data-label="Requester">${escapeHtml(personName(ticket.requesterId))}</td>
         <td data-label="Category">${escapeHtml(ticket.category)}</td>
         <td data-label="Priority"><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>
@@ -1466,7 +1463,7 @@ function renderTicketDetail() {
   byId("ticketDetail").innerHTML = `<div class="detail-stack">
     <section class="ticket-summary" aria-label="Ticket details">
       <div class="ticket-summary-heading">
-        <div><span class="status-pill">${escapeHtml(ticket.id)}</span> <span class="status-pill">${escapeHtml(ticket.status)}</span></div>
+        <div><span class="ticket-detail-id">${escapeHtml(ticketLabel(ticket))}</span> <span class="status-pill">${escapeHtml(ticket.status)}</span></div>
         <span class="countdown-pill ${slaPillClass(ticket)}" data-ticket-countdown="${escapeAttribute(ticket.id)}">${countdownLabel(ticket)}</span>
       </div>
       <div class="ticket-meta-grid">
@@ -1640,7 +1637,7 @@ function assignablePeopleForTicket(ticket) {
 function assigneeOptions(ticket) {
   const people = assignablePeopleForTicket(ticket);
   if (!people.length) return `<option value="">No eligible assignee available</option>`;
-  return people.map((person) => `<option value="${escapeAttribute(person.id)}" ${ticket.assignedToId === person.id ? "selected" : ""}>${escapeHtml(roles[person.role].label)} - ${escapeHtml(fullName(person))}</option>`).join("");
+  return people.map((person) => `<option value="${escapeAttribute(person.id)}" ${ticket.assignedToId === person.id ? "selected" : ""}>${escapeHtml(fullName(person))}</option>`).join("");
 }
 
 function assignmentTooltip() {
@@ -2496,7 +2493,7 @@ function renderPeopleDetailLayer() {
     </section>
     <section class="detail-section">
       <h3>User History</h3>
-      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${escapeHtml(ticket.id)} | ${escapeHtml(ticket.status)}</strong><p class="meta">${escapeHtml(formatDisplayDateTime(ticket.createdAt))} | ${escapeHtml(ticket.title)}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
+      <div class="history-list compact-history">${tickets.map((ticket) => `<article class="history-item"><strong>${escapeHtml(ticketLabel(ticket))} | ${escapeHtml(ticket.status)}</strong><p class="meta">${escapeHtml(formatDisplayDateTime(ticket.createdAt))} | ${escapeHtml(ticket.title)}</p></article>`).join("") || emptyState("No ticket history for this user.")}</div>
     </section>
     <section class="detail-section">
       <h3>Activity</h3>
@@ -3481,7 +3478,7 @@ function openHistoryDialog(ticketId) {
   clearDialogDraft(dialog);
   state.activeHistoryTicketId = ticketId;
   const ticket = state.tickets.find((item) => item.id === ticketId);
-  byId("historyDialogTitle").textContent = `${ticket.id} History`;
+  byId("historyDialogTitle").textContent = `${ticketLabel(ticket)} History`;
   byId("historyList").innerHTML = ticket.history
     .map((item, index) => `<article class="history-item"><strong>${index + 1}. ${escapeHtml(item.action)}</strong><p class="meta">${escapeHtml(formatDisplayDateTime(item.at))} | ${escapeHtml(item.actorName || personName(item.actorId))}</p></article>`)
     .join("");
@@ -3562,6 +3559,10 @@ function roleKeyFromLabel(label) {
 
 function isTreated(ticket) {
   return ["Resolved", "Closed"].includes(ticket.status);
+}
+
+function ticketLabel(ticket) {
+  return ticket?.displayId || ticket?.id || "Ticket";
 }
 
 function isLate(ticket) {
@@ -3654,7 +3655,7 @@ function nextNumericId(ids) {
 }
 
 function ticketHistoryText(ticket) {
-  return [`${ticket.id} - ${ticket.title}`, "", ...ticket.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.actorName || personName(item.actorId)} | ${item.action}`)].join("\n");
+  return [`${ticketLabel(ticket)} - ${ticket.title}`, "", ...ticket.history.map((item) => `${formatDisplayDateTime(item.at)} | ${item.actorName || personName(item.actorId)} | ${item.action}`)].join("\n");
 }
 
 function csvEscape(value) {

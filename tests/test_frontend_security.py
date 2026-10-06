@@ -329,6 +329,16 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('This reply will be visible to the requester.', self.javascript)
     self.assertIn('Visible only to support staff.', self.javascript)
 
+  def test_ticket_labels_names_and_notification_sound_are_user_friendly(self):
+    backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
+    self.assertIn('ticket.display_number', backend)
+    self.assertIn('class="ticket-list-title">${escapeHtml(ticket.title)}', self.javascript)
+    self.assertIn('class="ticket-list-id">${escapeHtml(ticketLabel(ticket))}', self.javascript)
+    self.assertIn('>${escapeHtml(fullName(person))}</option>', self.javascript)
+    self.assertNotIn('${escapeHtml(roles[person.role].label)} - ${escapeHtml(fullName(person))}', self.javascript)
+    self.assertIn('payload.notifications?.length', self.javascript)
+    self.assertIn('newItems.length) playNotificationSound()', self.javascript)
+
   def test_native_browser_prompts_are_replaced_project_wide(self):
     self.assertNotRegex(self.javascript, r"\b(?:prompt|confirm|alert)\s*\(")
     for element_id in ("appActionDialog", "appActionTitle", "appActionInput", "confirmAppAction", "toastRegion"):

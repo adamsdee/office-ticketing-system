@@ -654,6 +654,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(created.status_code, 201, created.text)
     ticket = created.json()
     ticket_id = ticket["id"]
+    self.assertEqual(ticket["displayId"], "TK-01")
     self.assertEqual(ticket["assignedToId"], "U-ADMIN")
     self.assertEqual(ticket["status"], "Waiting")
 
@@ -682,6 +683,9 @@ class ProductionApiTests(unittest.TestCase):
     login = support_client.post("/api/auth/login", json={"username": "admin", "password": "SecureAdmin123!"})
     self.assertEqual(login.status_code, 200, login.text)
     support_csrf = login.json()["csrf_token"]
+    support_notifications = support_client.get("/api/notifications").json()
+    self.assertTrue(any(item["title"].startswith("New reply:") for item in support_notifications))
+    self.assertTrue(any(item["title"].startswith("New attachment:") for item in support_notifications))
     support_ticket = next(item for item in support_client.get("/api/tickets").json() if item["id"] == ticket_id)
     started = support_client.post(
       f"/api/tickets/{ticket_id}/open",
@@ -723,6 +727,11 @@ class ProductionApiTests(unittest.TestCase):
       ["User One", "Admin User"],
     )
     self.assertNotIn("Added internal note", [item["action"] for item in visible_ticket["history"]])
+    requester_notification_titles = [item["title"] for item in requester_view.json()["notifications"]]
+    self.assertTrue(any(title.startswith("Ticket opened:") for title in requester_notification_titles))
+    self.assertTrue(any(title.startswith("New reply:") for title in requester_notification_titles))
+    self.assertTrue(any(title.startswith("Ticket updated:") for title in requester_notification_titles))
+    self.assertFalse(any(title.startswith("Internal note:") for title in requester_notification_titles))
     self.assertEqual(len(visible_ticket["attachments"]), 1)
     download = self.client.get(f"/api/tickets/{ticket_id}/attachments/{attachment.json()['id']}")
     self.assertEqual(download.status_code, 200, download.text)

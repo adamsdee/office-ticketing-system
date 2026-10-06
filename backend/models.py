@@ -109,6 +109,7 @@ class Ticket(Base, TimestampMixin, VersionMixin):
   )
 
   id: Mapped[str] = mapped_column(String(64), primary_key=True)
+  display_number: Mapped[int | None] = mapped_column(Integer, unique=True, index=True)
   title: Mapped[str] = mapped_column(String(240), nullable=False)
   description: Mapped[str] = mapped_column(Text, nullable=False)
   requester_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
