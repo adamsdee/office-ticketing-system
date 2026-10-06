@@ -110,6 +110,18 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('switchView("dashboard")', self.javascript)
     self.assertRegex(self.css, r"\.brand\s*\{[^}]*cursor:\s*pointer;")
 
+  def test_desktop_sidebar_is_viewport_fixed_with_bottom_logout(self):
+    desktop_css = self.css.split("@media (max-width: 1180px)", 1)[0]
+    tablet_css = self.css.split("@media (max-width: 1050px)", 1)[1].split("@media (max-width: 720px)", 1)[0]
+    mobile_css = self.css.split("@media (max-width: 720px)", 1)[1]
+    self.assertRegex(desktop_css, r"\.app-shell\s*\{[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;")
+    self.assertRegex(desktop_css, r"\.sidebar\s*\{[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;")
+    self.assertRegex(desktop_css, r"\.workspace\s*\{[^}]*height:\s*100dvh;[^}]*overflow-y:\s*auto;")
+    self.assertRegex(desktop_css, r"\.nav\s*\{[^}]*overflow-y:\s*auto;")
+    self.assertRegex(desktop_css, r"\.logout-button\s*\{[^}]*flex:\s*0 0 auto;[^}]*margin-top:\s*auto;")
+    self.assertNotRegex(tablet_css, r"\.app-shell\s*\{[^}]*grid-template-columns:\s*1fr;")
+    self.assertRegex(mobile_css, r"\.app-shell\s*\{[^}]*height:\s*auto;[^}]*overflow:\s*visible;")
+
   def test_user_content_rendering_uses_output_encoding(self):
     unsafe_fragments = [
       "${ticket.title}</", "${ticket.description}</", "${comment.body}<", "${asset.remark || \"-\"}<",
