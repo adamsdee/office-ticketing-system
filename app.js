@@ -282,6 +282,7 @@ const defaultState = {
 let state = loadState();
 let ticketDetailOpen = false;
 let lastTicketTrigger = null;
+let ticketCommentDraft = { ticketId: null, internal: false, body: "" };
 let activityDetailOpen = false;
 let expandedKnowledgeArticleTitle = null;
 let clockTimer = null;
@@ -300,6 +301,7 @@ let lookupOptions = {};
 let lookupLists = [];
 let editingLookupId = null;
 let openAssetMenuId = null;
+let appActionResolver = null;
 const openingWaitingTicketIds = new Set();
 
 const ticketStatusTransitions = {
@@ -822,6 +824,13 @@ function bindEvents() {
     renderPeople();
   });
   byId("closePeopleDetail").addEventListener("click", closePeopleDetailLayer);
+  byId("closeAppAction").addEventListener("click", () => settleAppAction(null));
+  byId("cancelAppAction").addEventListener("click", () => settleAppAction(null));
+  byId("confirmAppAction").addEventListener("click", confirmCurrentAppAction);
+  byId("appActionDialog").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    settleAppAction(null);
+  });
   document.querySelectorAll("[data-notification-toggle]").forEach((button) => button.addEventListener("click", toggleNotifications));
   byId("mobileMenuToggle").addEventListener("click", toggleMobileMenu);
   document.querySelectorAll(".metric-toggle").forEach((button) => button.addEventListener("click", toggleMetricDropdown));
@@ -834,6 +843,7 @@ function bindEvents() {
   window.addEventListener("scroll", () => closeOtherAssetMenus(), { capture: true, passive: true });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (byId("appActionDialog").open) return;
       closePeopleDetailLayer();
       closeTicketDetailLayer();
       closeActivityDetailLayer();
@@ -1419,6 +1429,7 @@ function renderFilters() {
 function renderTicketDetail() {
   const ticket = visibleTickets().find((item) => item.id === state.activeTicketId);
   if (!ticket || !ticketDetailOpen) return closeTicketDetailLayer(false);
+  if (ticketCommentDraft.ticketId && ticketCommentDraft.ticketId !== ticket.id) resetTicketCommentDraft();
   byId("ticketDetailLayer").classList.remove("is-hidden");
   byId("ticketDetailLayer").setAttribute("aria-hidden", "false");
   const assignmentControls = canAssignTicket(ticket)
@@ -1440,10 +1451,7 @@ function renderTicketDetail() {
     ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket data-tooltip="Reopen this resolved ticket within the 24-hour confirmation window.">Reopen Ticket</button></div>`
     : "";
   const commentButtons = canCommentOnTicket(ticket)
-    ? `<div class="detail-actions">
-        <button class="secondary-action" type="button" data-comment data-tooltip="Post a reply that the requester can read.">Reply to Requester</button>
-        ${canWorkTickets() ? `<button class="quiet-action" type="button" data-internal-note data-tooltip="Add a private note visible only to support staff.">Add Internal Note</button>` : ""}
-      </div>`
+    ? ticketCommentControls(ticket)
     : "";
   const attachmentUpload = attachmentsEnabled && canCommentOnTicket(ticket)
     ? `<input class="is-hidden" type="file" data-attachment-file accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.xlsx" />
@@ -1499,8 +1507,14 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-pause-timer]")?.addEventListener("click", () => pauseTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
-  byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => addComment(ticket.id, false));
-  byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => addComment(ticket.id, true));
+  byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, false));
+  byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, true));
+  byId("ticketDetail").querySelector("[data-ticket-comment-body]")?.addEventListener("input", (event) => { ticketCommentDraft.body = event.target.value; });
+  byId("ticketDetail").querySelector("[data-send-ticket-comment]")?.addEventListener("click", () => addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body));
+  byId("ticketDetail").querySelector("[data-cancel-ticket-comment]")?.addEventListener("click", () => {
+    resetTicketCommentDraft();
+    renderTicketDetail();
+  });
   byId("ticketDetail").querySelector("[data-attachment-upload]")?.addEventListener("click", () => byId("ticketDetail").querySelector("[data-attachment-file]").click());
   byId("ticketDetail").querySelector("[data-attachment-file]")?.addEventListener("change", (event) => uploadAttachment(ticket.id, event.target.files[0]));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
@@ -1642,16 +1656,42 @@ async function assignTicketToUser(ticketId) {
   }
 }
 
-async function addComment(ticketId, internal = false) {
+function ticketCommentControls(ticket) {
+  const composerOpen = ticketCommentDraft.ticketId === ticket.id;
+  const buttons = `<div class="detail-actions">
+    <button class="secondary-action" type="button" data-comment>Reply to Requester</button>
+    ${canWorkTickets() ? `<button class="quiet-action" type="button" data-internal-note>Add Internal Note</button>` : ""}
+  </div>`;
+  if (!composerOpen) return buttons;
+  const internal = ticketCommentDraft.internal;
+  return `${buttons}<div class="ticket-comment-composer">
+    <div><strong>${internal ? "Internal Note" : "Reply to Requester"}</strong><p class="meta">${internal ? "Visible only to support staff." : "This reply will be visible to the requester."}</p></div>
+    <label>${internal ? "Note" : "Reply"}<textarea data-ticket-comment-body maxlength="10000" placeholder="${internal ? "Write a private internal note" : "Write your reply"}">${escapeHtml(ticketCommentDraft.body)}</textarea></label>
+    <div class="dialog-actions"><button class="quiet-action" type="button" data-cancel-ticket-comment>Cancel</button><button class="primary-action" type="button" data-send-ticket-comment>${internal ? "Add Note" : "Send Reply"}</button></div>
+  </div>`;
+}
+
+function openTicketCommentComposer(ticketId, internal) {
+  ticketCommentDraft = { ticketId, internal, body: "" };
+  renderTicketDetail();
+  byId("ticketDetail").querySelector("[data-ticket-comment-body]")?.focus();
+}
+
+function resetTicketCommentDraft() {
+  ticketCommentDraft = { ticketId: null, internal: false, body: "" };
+}
+
+async function addComment(ticketId, internal = false, draftBody = "") {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canCommentOnTicket(ticket)) return notify("You cannot comment on this ticket.");
   if (internal && !canWorkTickets()) return notify("Internal notes require support access.");
-  const body = prompt(internal ? "Add a private internal note" : "Write a reply visible to the requester");
-  if (!body) return;
+  const body = String(draftBody).trim();
+  if (!body) return notify(internal ? "Write the internal note before submitting." : "Write a reply before submitting.", "error");
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/comments`, {
       method: "POST", body: JSON.stringify({ body, internal }),
     });
+    resetTicketCommentDraft();
     await hydrateFromBackend();
   } catch (error) {
     notify(error.message);
@@ -1841,8 +1881,8 @@ function canResumeTicketTimer(ticket) {
 async function pauseTicketTimer(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canPauseTicketTimer(ticket)) return notify("You cannot pause this ticket timer.");
-  const reason = prompt("State the reason for pausing this ticket timer");
-  if (!reason?.trim()) return notify("A pause reason is required.");
+  const reason = await requestAppText({ title: "Pause Ticket Timer", message: "Explain why the SLA timer should be paused.", label: "Pause reason", confirmLabel: "Pause Timer", required: true });
+  if (reason === null) return;
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/pause`, {
       method: "POST", body: JSON.stringify({ version: ticket.version, reason: reason.trim() }),
@@ -1871,7 +1911,8 @@ function canReopenTicket(ticket) {
 async function reopenTicket(ticketId) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canReopenTicket(ticket)) return notify("This ticket can no longer be reopened.");
-  const reason = prompt("Why are you reopening this ticket?") || "";
+  const reason = await requestAppText({ title: "Reopen Ticket", message: "Add a reason for reopening this ticket, if needed.", label: "Reason", confirmLabel: "Reopen Ticket" });
+  if (reason === null) return;
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/reopen`, {
       method: "POST", body: JSON.stringify({ version: ticket.version, reason }),
@@ -1993,7 +2034,7 @@ async function archiveAsset(assetId) {
   if (!canManage()) return notify("Only Super Admin and Admin can archive assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
-  if (!confirm(`Archive asset ${asset.serialNumber}? It will leave the active register, but its audit and custody history will be retained.`)) return;
+  if (!await confirmAppAction({ title: "Archive Asset", message: `Archive asset ${asset.serialNumber}? It will leave the active register, but its audit and custody history will be retained.`, confirmLabel: "Archive" })) return;
   try {
     await apiRequest(`/api/assets/${encodeURIComponent(assetId)}/archive`, { method: "POST" });
     await hydrateFromBackend();
@@ -2006,7 +2047,7 @@ async function deleteAsset(assetId) {
   if (!canManage()) return notify("Only Super Admin and Admin can delete assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
-  if (!confirm(`Permanently delete asset ${asset.serialNumber}? The asset and its custody history cannot be recovered.`)) return;
+  if (!await confirmAppAction({ title: "Delete Asset", message: `Permanently delete asset ${asset.serialNumber}? The asset and its custody history cannot be recovered.`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
     await hydrateFromBackend();
@@ -2174,7 +2215,7 @@ async function importAssetRegister(event) {
   });
   try {
     const preview = await apiRequest("/api/imports/assets", { method: "POST", body: JSON.stringify({ rows, commit: false }) });
-    if (!confirm(`Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`)) return;
+    if (!await confirmAppAction({ title: "Import Assets", message: `Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`, confirmLabel: "Import" })) return;
     const result = await apiRequest("/api/imports/assets", { method: "POST", body: JSON.stringify({ rows: preview.rows, commit: true }) });
     await hydrateFromBackend();
     notify(`Bulk import complete. ${result.created} added, ${result.updated} updated.`);
@@ -2314,7 +2355,7 @@ function parseAssetHistoryText(value) {
 async function customizeAssetCounters() {
   if (!canManage()) return notify("Only Super Admin and Admin can customize asset counters.");
   const current = state.assetCounterConfig.join(", ");
-  const next = prompt("Enter device types to count, separated by commas.", current);
+  const next = await requestAppText({ title: "Customize Asset Counters", message: "Enter the device types that should appear in the asset counters.", label: "Device types, separated by commas", value: current, confirmLabel: "Save Counters", required: true });
   if (next === null) return;
   state.assetCounterConfig = next.split(",").map((item) => item.trim()).filter(Boolean);
   if (!state.assetCounterConfig.some((item) => item.toLowerCase() === "laptop")) state.assetCounterConfig.unshift("Laptop");
@@ -2652,7 +2693,7 @@ async function importPeopleRegister(event) {
   }));
   try {
     const preview = await apiRequest("/api/imports/users", { method: "POST", body: JSON.stringify({ rows, commit: false }) });
-    if (!confirm(`Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`)) return;
+    if (!await confirmAppAction({ title: "Import People", message: `Import preview: ${preview.created} new, ${preview.updated} updates. Commit all ${preview.rows.length} rows?`, confirmLabel: "Import" })) return;
     const result = await apiRequest("/api/imports/users", { method: "POST", body: JSON.stringify({ rows: preview.rows, commit: true }) });
     await hydrateFromBackend();
     notify(`People import complete. ${result.created} created, ${result.updated} updated.`);
@@ -2747,7 +2788,7 @@ async function deleteUser(userId) {
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot delete this user.");
   if (!person.archived) return notify("Archive this account before deleting it.");
-  if (!confirm(`Permanently delete ${fullName(person)}? The account cannot be recovered. Ticket and audit history will be retained without the account identity.`)) return;
+  if (!await confirmAppAction({ title: "Delete User", message: `Permanently delete ${fullName(person)}? The account cannot be recovered. Ticket and audit history will be retained without the account identity.`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
     if (state.activePersonId === userId) closePeopleDetailLayer();
@@ -2870,7 +2911,7 @@ function editKnowledgeArticle(article) {
 }
 
 async function setKnowledgeArticlePublished(article, published) {
-  if (!published && !confirm(`Archive “${article.title}”? It will no longer be visible to employees.`)) return;
+  if (!published && !await confirmAppAction({ title: "Archive Article", message: `Archive “${article.title}”? It will no longer be visible to employees.`, confirmLabel: "Archive" })) return;
   await updateKnowledgeArticle(article, { published });
 }
 
@@ -2885,7 +2926,7 @@ async function updateKnowledgeArticle(article, changes) {
 }
 
 async function deleteKnowledgeArticle(article) {
-  if (!confirm(`Permanently delete “${article.title}”? This cannot be undone.`)) return;
+  if (!await confirmAppAction({ title: "Delete Article", message: `Permanently delete “${article.title}”? This cannot be undone.`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/knowledge/${encodeURIComponent(article.id)}`, { method: "DELETE" });
     await hydrateFromBackend();
@@ -3408,7 +3449,7 @@ async function deleteLookup(lookupId) {
   if (!lookupId) return notify("Select a value first.");
   const option = lookupOptionById(lookupId);
   if (!option) return notify("That dropdown option is no longer available.");
-  if (!confirm(`Delete the ${option.kind} option “${option.value}”? This is allowed only when no records use it.`)) return;
+  if (!await confirmAppAction({ title: "Delete Option", message: `Delete the ${option.kind} option “${option.value}”? This is allowed only when no records use it.`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/lookups/${encodeURIComponent(lookupId)}`, { method: "DELETE" });
     await hydrateFromBackend();
@@ -3418,7 +3459,7 @@ async function deleteLookup(lookupId) {
 async function deleteLookupList(kind) {
   const list = lookupLists.find((item) => item.kind === kind);
   if (!list) return notify("That custom list is no longer available.");
-  if (!confirm(`Delete the entire “${list.label}” list and all of its values?`)) return;
+  if (!await confirmAppAction({ title: "Delete Custom List", message: `Delete the entire “${list.label}” list and all of its values?`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/lookup-lists/${encodeURIComponent(kind)}`, { method: "DELETE" });
     await hydrateFromBackend();
@@ -3624,8 +3665,61 @@ function emptyState(message) {
   return `<div class="activity-item"><span class="meta">${message}</span></div>`;
 }
 
-function notify(message) {
-  alert(message);
+function openAppAction({ title, message = "", input = false, label = "", value = "", required = false, confirmLabel = "Confirm", danger = false }) {
+  if (appActionResolver) settleAppAction(null);
+  const dialog = byId("appActionDialog");
+  const inputLabel = byId("appActionInputLabel");
+  const confirmButton = byId("confirmAppAction");
+  byId("appActionTitle").textContent = title;
+  byId("appActionMessage").textContent = message;
+  byId("appActionInputText").textContent = label;
+  byId("appActionInput").value = value;
+  byId("appActionError").textContent = "";
+  inputLabel.classList.toggle("is-hidden", !input);
+  dialog.dataset.input = String(input);
+  dialog.dataset.required = String(required);
+  confirmButton.textContent = confirmLabel;
+  confirmButton.classList.toggle("danger-action", danger);
+  return new Promise((resolve) => {
+    appActionResolver = resolve;
+    dialog.showModal();
+    (input ? byId("appActionInput") : confirmButton).focus();
+  });
+}
+
+function confirmCurrentAppAction() {
+  const dialog = byId("appActionDialog");
+  if (dialog.dataset.input !== "true") return settleAppAction(true);
+  const value = byId("appActionInput").value.trim();
+  if (dialog.dataset.required === "true" && !value) {
+    byId("appActionError").textContent = "This field is required.";
+    return byId("appActionInput").focus();
+  }
+  settleAppAction(value);
+}
+
+function settleAppAction(result) {
+  const resolver = appActionResolver;
+  appActionResolver = null;
+  if (byId("appActionDialog").open) byId("appActionDialog").close();
+  if (resolver) resolver(result);
+}
+
+async function confirmAppAction(options) {
+  return await openAppAction(options) === true;
+}
+
+function requestAppText(options) {
+  return openAppAction({ ...options, input: true });
+}
+
+function notify(message, type = "info") {
+  const toast = document.createElement("div");
+  toast.className = `app-toast ${type === "error" ? "error" : ""}`;
+  toast.setAttribute("role", type === "error" ? "alert" : "status");
+  toast.textContent = String(message || "Something went wrong.");
+  byId("toastRegion").appendChild(toast);
+  window.setTimeout(() => toast.remove(), 5000);
 }
 
 init();

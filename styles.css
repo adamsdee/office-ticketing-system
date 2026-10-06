@@ -1758,6 +1758,63 @@ dialog::backdrop {
   max-width: 420px;
 }
 
+#appActionDialog {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.dialog-message {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.danger-action {
+  background: var(--red);
+}
+
+.toast-region {
+  position: fixed;
+  z-index: 300;
+  right: 18px;
+  bottom: 18px;
+  display: grid;
+  width: min(380px, calc(100vw - 32px));
+  gap: 8px;
+  pointer-events: none;
+}
+
+.app-toast {
+  padding: 12px 14px;
+  border-left: 4px solid var(--primary);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+  box-shadow: 0 18px 42px rgba(20, 13, 53, 0.22);
+  line-height: 1.4;
+}
+
+.app-toast.error {
+  border-left-color: var(--red);
+}
+
+.ticket-comment-composer {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.ticket-comment-composer textarea {
+  min-height: 120px;
+}
+
+.ticket-comment-composer .dialog-actions {
+  justify-content: flex-end;
+}
+
 .article-content-input {
   min-height: 240px;
   resize: vertical;
@@ -2103,6 +2160,12 @@ dialog::backdrop {
     overflow: visible;
     padding: 16px;
     max-width: 100%;
+  }
+
+  .toast-region {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
   }
 
   .workspace > .active-view {

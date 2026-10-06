@@ -158,8 +158,9 @@ class FrontendSecurityTests(unittest.TestCase):
   def test_support_comments_distinguish_public_replies_from_internal_notes(self):
     self.assertIn(">Reply to Requester</button>", self.javascript)
     self.assertIn(">Add Internal Note</button>", self.javascript)
-    self.assertIn("addComment(ticket.id, false)", self.javascript)
-    self.assertIn("addComment(ticket.id, true)", self.javascript)
+    self.assertIn("openTicketCommentComposer(ticket.id, false)", self.javascript)
+    self.assertIn("openTicketCommentComposer(ticket.id, true)", self.javascript)
+    self.assertIn("addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body)", self.javascript)
     self.assertIn("JSON.stringify({ body, internal })", self.javascript)
     self.assertNotIn("JSON.stringify({ body, internal: canWorkTickets() })", self.javascript)
     self.assertIn("comment.authorName || personName(comment.authorId)", self.javascript)
@@ -311,6 +312,25 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("async function saveKnowledgeArticle()", self.javascript)
     self.assertNotIn('prompt("Article title"', self.javascript)
     self.assertNotIn('prompt("Article content"', self.javascript)
+
+  def test_ticket_comments_use_inline_composer(self):
+    self.assertIn("function ticketCommentControls(ticket)", self.javascript)
+    self.assertIn('class="ticket-comment-composer"', self.javascript)
+    self.assertIn("function openTicketCommentComposer(ticketId, internal)", self.javascript)
+    self.assertIn('data-send-ticket-comment', self.javascript)
+    self.assertIn('data-cancel-ticket-comment', self.javascript)
+    self.assertIn('This reply will be visible to the requester.', self.javascript)
+    self.assertIn('Visible only to support staff.', self.javascript)
+
+  def test_native_browser_prompts_are_replaced_project_wide(self):
+    self.assertNotRegex(self.javascript, r"\b(?:prompt|confirm|alert)\s*\(")
+    for element_id in ("appActionDialog", "appActionTitle", "appActionInput", "confirmAppAction", "toastRegion"):
+      self.assertIn(f'id="{element_id}"', self.html)
+    self.assertIn("function confirmAppAction(options)", self.javascript)
+    self.assertIn("function requestAppText(options)", self.javascript)
+    self.assertIn("function settleAppAction(result)", self.javascript)
+    self.assertIn('toast.className = `app-toast', self.javascript)
+    self.assertRegex(self.css, r"\.toast-region\s*\{[^}]*position:\s*fixed;")
 
   def test_mobile_knowledge_base_uses_single_open_accordion(self):
     mobile_css = self.css.split("@media (max-width: 720px)", 1)[1].split("@media (max-width: 480px)", 1)[0]

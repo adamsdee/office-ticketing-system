@@ -508,6 +508,24 @@
       </form>
     </dialog>
 
+    <dialog id="appActionDialog" aria-labelledby="appActionTitle">
+      <form method="dialog" class="dialog-card small-dialog">
+        <div class="dialog-heading">
+          <h2 id="appActionTitle">Confirm action</h2>
+          <button id="closeAppAction" class="icon-button" type="button" aria-label="Close">x</button>
+        </div>
+        <p id="appActionMessage" class="dialog-message"></p>
+        <label id="appActionInputLabel" class="is-hidden"><span id="appActionInputText"></span><textarea id="appActionInput" maxlength="1000"></textarea></label>
+        <p id="appActionError" class="login-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="cancelAppAction" class="quiet-action" type="button">Cancel</button>
+          <button id="confirmAppAction" class="primary-action" type="button">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+
     <script src="app.js"></script>
   </body>
 </html>
