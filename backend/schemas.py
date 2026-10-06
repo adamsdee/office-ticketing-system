@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from email_validator import EmailNotValidError, validate_email
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def required_text(value: str) -> str:
@@ -8,6 +9,20 @@ def required_text(value: str) -> str:
   if not value:
     raise ValueError("Field cannot be blank")
   return value
+
+
+def user_email(value: str) -> str:
+  value = required_text(value)
+  domain = value.rsplit("@", 1)[-1].lower()
+  try:
+    validated = validate_email(
+      value,
+      check_deliverability=False,
+      test_environment=domain.endswith(".test"),
+    )
+  except EmailNotValidError as error:
+    raise ValueError("Enter a valid email address") from error
+  return validated.normalized
 
 
 class LoginRequest(BaseModel):
@@ -94,24 +109,29 @@ class UserCreate(BaseModel):
   username: str = Field(min_length=2, max_length=80)
   first_name: str = Field(min_length=1, max_length=100)
   last_name: str = Field(min_length=1, max_length=100)
-  email: EmailStr
+  email: str = Field(max_length=320)
   role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
   lead_id: str | None = Field(default=None, max_length=64)
   temporary_password: str = Field(min_length=6, max_length=1024)
 
-  @field_validator("username", "first_name", "last_name", "email", "department", "team")
+  @field_validator("username", "first_name", "last_name", "department", "team")
   @classmethod
   def strip_required_fields(cls, value: str) -> str:
     return required_text(value)
+
+  @field_validator("email")
+  @classmethod
+  def validate_user_email(cls, value: str) -> str:
+    return user_email(value)
 
 
 class UserUpdate(BaseModel):
   version: int = Field(ge=1)
   first_name: str | None = Field(default=None, min_length=1, max_length=100)
   last_name: str | None = Field(default=None, min_length=1, max_length=100)
-  email: EmailStr | None = None
+  email: str | None = Field(default=None, max_length=320)
   role: str | None = Field(default=None, pattern="^(super_admin|admin|team_lead|user)$")
   department: str | None = Field(default=None, max_length=120)
   team: str | None = Field(default=None, max_length=120)
@@ -119,10 +139,15 @@ class UserUpdate(BaseModel):
   active: bool | None = None
   archived: bool | None = None
 
-  @field_validator("first_name", "last_name", "email")
+  @field_validator("first_name", "last_name")
   @classmethod
   def strip_optional_required_fields(cls, value: str | None) -> str | None:
     return required_text(value) if value is not None else None
+
+  @field_validator("email")
+  @classmethod
+  def validate_optional_user_email(cls, value: str | None) -> str | None:
+    return user_email(value) if value is not None else None
 
 
 class AdminPasswordReset(BaseModel):
@@ -226,7 +251,7 @@ class BulkUserRow(BaseModel):
   username: str = Field(min_length=2, max_length=80)
   first_name: str = Field(min_length=1, max_length=100)
   last_name: str = Field(min_length=1, max_length=100)
-  email: EmailStr
+  email: str = Field(max_length=320)
   role: str = Field(pattern="^(super_admin|admin|team_lead|user)$")
   department: str = Field(default="", max_length=120)
   team: str = Field(default="", max_length=120)
@@ -234,10 +259,15 @@ class BulkUserRow(BaseModel):
   temporary_password: str | None = Field(default=None, min_length=6, max_length=1024)
   expected_version: int = Field(default=0, ge=0)
 
-  @field_validator("username", "first_name", "last_name", "email", "department", "team")
+  @field_validator("username", "first_name", "last_name", "department", "team")
   @classmethod
   def strip_required_fields(cls, value: str) -> str:
     return required_text(value)
+
+  @field_validator("email")
+  @classmethod
+  def validate_user_email(cls, value: str) -> str:
+    return user_email(value)
 
 
 class BulkUserRequest(BaseModel):

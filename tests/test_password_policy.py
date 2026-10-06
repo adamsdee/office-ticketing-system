@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from backend.schemas import PasswordChange, UserCreate
+from backend.schemas import BulkUserRow, PasswordChange, UserCreate, UserUpdate
 from backend.security import validate_password
 
 
@@ -26,6 +26,27 @@ class PasswordPolicyTests(unittest.TestCase):
       validate_password("abc1")
     with self.assertRaises(ValidationError):
       PasswordChange(current_password="old", new_password="abc1")
+
+  def test_internal_test_email_is_accepted_for_user_workflows(self):
+    created = UserCreate(
+      username="user2", first_name="User", last_name="Two", email="user2@buybetter.test",
+      role="user", temporary_password="abcde1",
+    )
+    updated = UserUpdate(version=1, email="updated@buybetter.test")
+    imported = BulkUserRow(
+      username="bulk.user", first_name="Bulk", last_name="User", email="bulk.user@buybetter.test",
+      role="user",
+    )
+    self.assertEqual(created.email, "user2@buybetter.test")
+    self.assertEqual(updated.email, "updated@buybetter.test")
+    self.assertEqual(imported.email, "bulk.user@buybetter.test")
+
+  def test_malformed_email_is_still_rejected(self):
+    with self.assertRaisesRegex(ValidationError, "Enter a valid email address"):
+      UserCreate(
+        username="invalid", first_name="Invalid", last_name="User", email="not-an-email",
+        role="user", temporary_password="abcde1",
+      )
 
 
 if __name__ == "__main__":
