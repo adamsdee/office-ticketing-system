@@ -331,6 +331,8 @@ def team_member_ids(db: Session, user: User) -> set[str]:
 
 
 def ticket_dict(ticket: Ticket) -> dict:
+  reopen_anchor = ticket.closed_at if ticket.status == "Closed" else ticket.resolved_at if ticket.status == "Resolved" else None
+  reopen_until = reopen_anchor + timedelta(hours=24) if reopen_anchor else None
   return {
     "id": ticket.id, "title": ticket.title, "description": ticket.description,
     "requesterId": ticket.requester_id, "assignedToId": ticket.assigned_to_id,
@@ -339,7 +341,8 @@ def ticket_dict(ticket: Ticket) -> dict:
     "status": ticket.status, "createdAt": ticket.created_at.isoformat(),
     "dueAt": ticket.due_at.isoformat(), "treatedAt": ticket.treated_at.isoformat() if ticket.treated_at else None,
     "resolvedAt": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
-    "closedAt": ticket.closed_at.isoformat() if ticket.closed_at else None, "version": ticket.version,
+    "closedAt": ticket.closed_at.isoformat() if ticket.closed_at else None,
+    "reopenUntil": reopen_until.isoformat() if reopen_until else None, "version": ticket.version,
     "slaPaused": ticket.timer_paused_at is not None,
     "slaPausedAt": ticket.timer_paused_at.isoformat() if ticket.timer_paused_at else None,
     "totalPausedMs": ticket.paused_seconds * 1000,
@@ -757,16 +760,18 @@ def reopen_ticket(ticket_id: str, payload: TicketAction, request: Request, actor
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
   if ticket.version != payload.version:
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
-  resolved_at = ticket.resolved_at.replace(tzinfo=UTC) if ticket.resolved_at and ticket.resolved_at.tzinfo is None else ticket.resolved_at
-  if ticket.status != "Resolved" or not resolved_at or resolved_at < utcnow() - timedelta(hours=24):
+  reopen_anchor = ticket.closed_at if ticket.status == "Closed" else ticket.resolved_at if ticket.status == "Resolved" else None
+  reopen_anchor = reopen_anchor.replace(tzinfo=UTC) if reopen_anchor and reopen_anchor.tzinfo is None else reopen_anchor
+  if ticket.status not in {"Resolved", "Closed"} or not reopen_anchor or reopen_anchor <= utcnow() - timedelta(hours=24):
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The reopen window has expired")
+  previous_status = ticket.status
   ticket.status = "Reopened"
   ticket.resolved_at = None
   ticket.closed_at = None
   ticket.treated_at = None
   ticket.due_at = utcnow() + timedelta(hours=24)
-  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="Ticket reopened by requester", details={"reason": payload.reason or ""}))
-  record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or ""})
+  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action=f"Ticket reopened by requester from {previous_status}", details={"reason": payload.reason or ""}))
+  record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or "", "previous_status": previous_status})
   db.commit()
   db.refresh(ticket)
   return ticket_dict(ticket)

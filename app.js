@@ -321,6 +321,7 @@ function makeTicket(ticket) {
   const createdAt = ticket.createdAt || nowText();
   const status = ticket.status === "In Progress" ? "Waiting" : (ticket.status || "Waiting");
   const resolvedAt = ticket.resolvedAt || (status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
+  const closedAt = ticket.closedAt || (status === "Closed" ? ticket.treatedAt || nowText() : "");
   return {
     ...ticket,
     createdAt,
@@ -328,8 +329,8 @@ function makeTicket(ticket) {
     dueAt: ticket.dueAt || addHours(createdAt, TREATMENT_HOURS),
     treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(status) ? resolvedAt || ticket.dueAt || addHours(createdAt, TREATMENT_HOURS) : ""),
     resolvedAt,
-    reopenUntil: ticket.reopenUntil || (resolvedAt ? addHours(resolvedAt, REOPEN_HOURS) : ""),
-    closedAt: ticket.closedAt || (status === "Closed" ? ticket.treatedAt || nowText() : ""),
+    reopenUntil: ticket.reopenUntil || ((status === "Closed" ? closedAt : resolvedAt) ? addHours(status === "Closed" ? closedAt : resolvedAt, REOPEN_HOURS) : ""),
+    closedAt,
     slaPaused: ticket.slaPaused === true,
     slaPausedAt: ticket.slaPausedAt || "",
     slaPausedBy: ticket.slaPausedBy || "",
@@ -430,6 +431,7 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
   const requesterId = ticket.requesterId || personByNameFromList(ticket.requester, peopleForLookup)?.id || "U-004";
   const assignedToId = ticket.assignedToId || personByNameFromList(ticket.assignedTo, peopleForLookup)?.id || null;
   const resolvedAt = ticket.resolvedAt || (status === "Resolved" ? ticket.treatedAt || ticket.updatedAt || "" : "");
+  const closedAt = ticket.closedAt || (status === "Closed" ? ticket.treatedAt || ticket.updatedAt || "" : "");
   const history = (ticket.history || []).map((entry) =>
     typeof entry === "string" ? historyItem(ticket.createdAt || nowText(), assignedToId || requesterId, entry) : entry,
   );
@@ -442,8 +444,8 @@ function normalizeTicket(ticket, peopleForLookup = defaultState.people) {
     dueAt: ticket.dueAt || addHours(createdAt, TREATMENT_HOURS),
     treatedAt: ticket.treatedAt || (["Resolved", "Closed"].includes(status) ? ticket.updatedAt || ticket.dueAt : ""),
     resolvedAt,
-    reopenUntil: ticket.reopenUntil || (resolvedAt ? addHours(resolvedAt, REOPEN_HOURS) : ""),
-    closedAt: ticket.closedAt || (status === "Closed" ? ticket.treatedAt || ticket.updatedAt || "" : ""),
+    reopenUntil: ticket.reopenUntil || ((status === "Closed" ? closedAt : resolvedAt) ? addHours(status === "Closed" ? closedAt : resolvedAt, REOPEN_HOURS) : ""),
+    closedAt,
     slaPaused: ticket.slaPaused === true,
     slaPausedAt: ticket.slaPausedAt || "",
     slaPausedBy: ticket.slaPausedBy || "",
@@ -1265,6 +1267,10 @@ function refreshTimeSensitiveUi() {
     const ticket = state.tickets.find((item) => item.id === element.dataset.notificationMeta);
     if (ticket) element.textContent = `${ticket.id} | ${ticket.status} | ${countdownLabel(ticket)}`;
   });
+  document.querySelectorAll("[data-reopen-ticket]").forEach((button) => {
+    const ticket = state.tickets.find((item) => item.id === button.dataset.reopenTicket);
+    button.hidden = !canReopenTicket(ticket);
+  });
   const tickets = visibleTickets();
   const metricValues = dashboardMetricValues(tickets);
   document.querySelectorAll("[data-dashboard-metric]").forEach((element) => {
@@ -1448,7 +1454,7 @@ function renderTicketDetail() {
       </div>`
     : "";
   const requesterControls = canReopenTicket(ticket)
-    ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket data-tooltip="Reopen this resolved ticket within the 24-hour confirmation window.">Reopen Ticket</button></div>`
+    ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}" data-tooltip="Reopen this ticket within 24 hours of closure.">Reopen Ticket</button></div>`
     : "";
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
@@ -1903,9 +1909,11 @@ async function resumeTicketTimer(ticketId) {
 }
 
 function canReopenTicket(ticket) {
-  if (!ticket || ticket.status !== "Resolved") return false;
+  if (!ticket || !["Resolved", "Closed"].includes(ticket.status)) return false;
   if (ticket.requesterId !== currentUser()?.id) return false;
-  return dateFromText(ticket.reopenUntil || addHours(ticket.resolvedAt || nowText(), REOPEN_HOURS)) > appNow();
+  const anchor = ticket.status === "Closed" ? ticket.closedAt : ticket.resolvedAt;
+  if (!anchor) return false;
+  return dateFromText(ticket.reopenUntil || addHours(anchor, REOPEN_HOURS)) > appNow();
 }
 
 async function reopenTicket(ticketId) {

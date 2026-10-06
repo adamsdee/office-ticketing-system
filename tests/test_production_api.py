@@ -139,6 +139,38 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(response.status_code, 200)
     self.assertEqual([ticket["id"] for ticket in response.json()], ["TK-ONE"])
 
+  def test_requester_can_reopen_closed_ticket_within_24_hours(self):
+    with self.session_factory.begin() as db:
+      ticket = db.get(Ticket, "TK-ONE")
+      ticket.status = "Closed"
+      ticket.closed_at = utcnow() - timedelta(hours=2)
+    csrf = self.login()
+    current = self.client.get("/api/tickets").json()[0]
+    self.assertIsNotNone(current["reopenUntil"])
+    response = self.client.post(
+      "/api/tickets/TK-ONE/reopen",
+      json={"version": current["version"], "reason": "The issue returned."},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 200, response.text)
+    self.assertEqual(response.json()["status"], "Reopened")
+    self.assertIsNone(response.json()["closedAt"])
+
+  def test_closed_ticket_becomes_permanent_after_24_hours(self):
+    with self.session_factory.begin() as db:
+      ticket = db.get(Ticket, "TK-ONE")
+      ticket.status = "Closed"
+      ticket.closed_at = utcnow() - timedelta(hours=25)
+    csrf = self.login()
+    current = self.client.get("/api/tickets").json()[0]
+    response = self.client.post(
+      "/api/tickets/TK-ONE/reopen",
+      json={"version": current["version"], "reason": "Too late"},
+      headers={"X-CSRF-Token": csrf},
+    )
+    self.assertEqual(response.status_code, 422, response.text)
+    self.assertEqual(response.json()["detail"], "The reopen window has expired")
+
   def test_incremental_sync_returns_only_changed_scoped_records(self):
     csrf = self.login()
     bootstrap = self.client.get("/api/bootstrap")

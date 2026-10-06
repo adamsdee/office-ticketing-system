@@ -72,6 +72,13 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('ticket.status !== "Waiting"', self.javascript)
     self.assertIn('ticket.status === "Waiting" ? [] : allowed', self.javascript)
 
+  def test_closed_tickets_can_be_reopened_only_during_24_hour_window(self):
+    self.assertIn('!["Resolved", "Closed"].includes(ticket.status)', self.javascript)
+    self.assertIn('ticket.status === "Closed" ? ticket.closedAt : ticket.resolvedAt', self.javascript)
+    self.assertIn('data-reopen-ticket="${escapeAttribute(ticket.id)}"', self.javascript)
+    self.assertIn('button.hidden = !canReopenTicket(ticket)', self.javascript)
+    self.assertIn('"reopenUntil": reopen_until.isoformat() if reopen_until else None', (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8"))
+
   def test_standard_user_dashboard_replaces_assigned_with_waiting(self):
     self.assertIn("function dashboardMetricValues(tickets)", self.javascript)
     self.assertIn('waiting: tickets.filter((ticket) => ticket.status === "Waiting").length', self.javascript)
