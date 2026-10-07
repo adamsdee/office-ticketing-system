@@ -163,7 +163,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('syncCursor = ""', self.javascript)
 
   def test_support_comments_distinguish_public_replies_from_internal_notes(self):
-    self.assertIn(">Reply to Requester</button>", self.javascript)
+    self.assertIn(">Reply</button>", self.javascript)
     self.assertIn(">Add Internal Note</button>", self.javascript)
     self.assertIn("openTicketCommentComposer(ticket.id, false)", self.javascript)
     self.assertIn("openTicketCommentComposer(ticket.id, true)", self.javascript)

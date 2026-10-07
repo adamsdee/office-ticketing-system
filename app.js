@@ -1677,7 +1677,7 @@ async function assignTicketToUser(ticketId) {
 function ticketCommentControls(ticket) {
   const composerOpen = ticketCommentDraft.ticketId === ticket.id;
   const buttons = `<div class="detail-actions">
-    <button class="secondary-action" type="button" data-comment>Reply to Requester</button>
+    <button class="secondary-action" type="button" data-comment>Reply</button>
     ${canWorkTickets() ? `<button class="quiet-action" type="button" data-internal-note>Add Internal Note</button>` : ""}
   </div>`;
   if (!composerOpen) return buttons;
