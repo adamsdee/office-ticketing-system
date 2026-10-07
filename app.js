@@ -590,7 +590,7 @@ function visibleTickets() {
       return `${Object.values(ticket).join(" ")} ${requester} ${assigned}`.toLowerCase().includes(term);
     });
   }
-  return tickets.sort(ticketQueueSort);
+  return tickets.sort(ticketCreatedSort);
 }
 
 function scopedTickets() {
@@ -605,15 +605,9 @@ function scopedTickets() {
   return tickets;
 }
 
-function ticketQueueSort(a, b) {
-  if (isLate(a) !== isLate(b)) return isLate(a) ? -1 : 1;
-  const activeA = isActiveTicket(a) ? 0 : 1;
-  const activeB = isActiveTicket(b) ? 0 : 1;
-  if (activeA !== activeB) return activeA - activeB;
-  const priorityA = priorityRank(a.priority);
-  const priorityB = priorityRank(b.priority);
-  if (priorityA !== priorityB) return priorityA - priorityB;
-  return dateFromText(a.createdAt).getTime() - dateFromText(b.createdAt).getTime();
+function ticketCreatedSort(a, b) {
+  const createdDifference = dateFromText(b.createdAt).getTime() - dateFromText(a.createdAt).getTime();
+  return createdDifference || String(b.displayId || b.id).localeCompare(String(a.displayId || a.id), undefined, { numeric: true });
 }
 
 function priorityRank(priority) {
@@ -1376,7 +1370,10 @@ function renderTickets() {
   tbody.innerHTML = tickets
     .map(
       (ticket) => `<tr class="${ticketDetailOpen && state.activeTicketId === ticket.id ? "selected" : ""}" data-ticket="${escapeAttribute(ticket.id)}" tabindex="0" role="button" aria-label="Open ${escapeAttribute(ticketLabel(ticket))}: ${escapeAttribute(ticket.title)}">
-        <td data-label="Ticket"><strong class="ticket-list-title">${escapeHtml(ticket.title)}</strong><div class="ticket-list-id">${escapeHtml(ticketLabel(ticket))}</div></td>
+        <td data-label="Ticket"><div class="ticket-list-identity">
+          <span class="ticket-state-dot ${isActiveTicket(ticket) ? "active" : "inactive"}" title="${isActiveTicket(ticket) ? "Active ticket" : "Resolved or closed ticket"}" aria-hidden="true"></span>
+          <div><strong class="ticket-list-title">${escapeHtml(ticket.title)}</strong><div class="ticket-list-id">${escapeHtml(ticketLabel(ticket))}</div><div class="ticket-list-date">Created ${escapeHtml(formatDisplayDateTime(ticket.createdAt))}</div></div>
+        </div></td>
         <td data-label="Requester">${escapeHtml(personName(ticket.requesterId))}</td>
         <td data-label="Category">${escapeHtml(ticket.category)}</td>
         <td data-label="Priority"><span class="priority ${priorityClass(ticket.priority)}">${escapeHtml(ticket.priority)}</span></td>

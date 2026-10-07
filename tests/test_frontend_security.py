@@ -346,6 +346,14 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('markTicketNotificationsRead(ticketId)', self.javascript)
     self.assertIn('/api/notifications/ticket/${encodeURIComponent(ticketId)}/read', self.javascript)
 
+  def test_ticket_list_shows_state_and_creation_date_newest_first(self):
+    self.assertIn("return tickets.sort(ticketCreatedSort)", self.javascript)
+    self.assertIn("dateFromText(b.createdAt).getTime() - dateFromText(a.createdAt).getTime()", self.javascript)
+    self.assertIn('class="ticket-state-dot ${isActiveTicket(ticket) ? "active" : "inactive"}"', self.javascript)
+    self.assertIn('Created ${escapeHtml(formatDisplayDateTime(ticket.createdAt))}', self.javascript)
+    self.assertIn(".ticket-state-dot.active", self.css)
+    self.assertIn(".ticket-state-dot.inactive", self.css)
+
   def test_native_browser_prompts_are_replaced_project_wide(self):
     self.assertNotRegex(self.javascript, r"\b(?:prompt|confirm|alert)\s*\(")
     for element_id in ("appActionDialog", "appActionTitle", "appActionInput", "confirmAppAction", "toastRegion"):
