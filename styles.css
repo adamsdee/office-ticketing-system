@@ -1507,6 +1507,35 @@ tbody tr.selected {
   padding-top: 12px;
 }
 
+.ticket-comment {
+  margin: 10px 0;
+}
+
+.ticket-comment p {
+  margin: 0 0 2px;
+}
+
+.internal-ticket-comment {
+  padding: 9px 10px;
+  border-left: 3px solid var(--primary);
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.internal-note-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+
 .detail-actions {
   display: flex;
   flex-wrap: wrap;

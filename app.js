@@ -1506,7 +1506,10 @@ function renderTicketDetail() {
       <h2>Comments</h2>
       ${
         ticket.comments
-          .map((comment) => `<p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>: ${escapeHtml(comment.body)}<br><span class="meta">${escapeHtml(formatDisplayDateTime(comment.at))}${comment.internal ? " | internal" : ""}</span></p>`)
+          .map((comment) => `<article class="ticket-comment ${comment.internal ? "internal-ticket-comment" : ""}">
+            <p><strong>${escapeHtml(comment.authorName || personName(comment.authorId))}</strong>${comment.internal ? ' <span class="internal-note-tag">Internal Note</span>' : ""}: ${escapeHtml(comment.body)}</p>
+            <span class="meta">${escapeHtml(formatDisplayDateTime(comment.at))}</span>
+          </article>`)
           .join("") || "<p class='meta'>No comments yet.</p>"
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}

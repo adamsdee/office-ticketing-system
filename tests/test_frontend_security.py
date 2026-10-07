@@ -328,6 +328,9 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('data-cancel-ticket-comment', self.javascript)
     self.assertIn('This reply will be visible to the requester.', self.javascript)
     self.assertIn('Visible only to support staff.', self.javascript)
+    self.assertIn('class="internal-note-tag">Internal Note</span>', self.javascript)
+    self.assertIn('internal-ticket-comment', self.javascript)
+    self.assertIn('.internal-note-tag', self.css)
 
   def test_ticket_labels_names_and_notification_sound_are_user_friendly(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
