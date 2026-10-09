@@ -15,12 +15,19 @@ depends_on = None
 
 
 def upgrade() -> None:
-  op.add_column("tickets", sa.Column("display_number", sa.Integer(), nullable=True))
   connection = op.get_bind()
+  inspector = sa.inspect(connection)
+  columns = {column["name"] for column in inspector.get_columns("tickets")}
+  if "display_number" not in columns:
+    op.add_column("tickets", sa.Column("display_number", sa.Integer(), nullable=True))
+
   ticket_ids = connection.execute(sa.text("SELECT id FROM tickets ORDER BY created_at, id")).scalars().all()
   for number, ticket_id in enumerate(ticket_ids, start=1):
     connection.execute(sa.text("UPDATE tickets SET display_number = :number WHERE id = :ticket_id"), {"number": number, "ticket_id": ticket_id})
-  op.create_index("ix_tickets_display_number", "tickets", ["display_number"], unique=True)
+
+  indexes = {index["name"] for index in sa.inspect(connection).get_indexes("tickets")}
+  if "ix_tickets_display_number" not in indexes:
+    op.create_index("ix_tickets_display_number", "tickets", ["display_number"], unique=True)
 
 
 def downgrade() -> None:
