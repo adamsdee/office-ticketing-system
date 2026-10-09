@@ -1,6 +1,7 @@
 """Copy only user accounts from another BuyBetter PostgreSQL database."""
 
 import os
+from pathlib import Path
 
 import sqlalchemy as sa
 
@@ -40,10 +41,24 @@ def copy_users(source_url: str) -> int:
     source_engine.dispose()
 
 
+def _source_url() -> str:
+  direct = os.environ.get("BUYBETTER_SOURCE_DATABASE_URL", "").strip()
+  if direct:
+    return direct
+
+  env_file = os.environ.get("BUYBETTER_SOURCE_ENV_FILE", "").strip()
+  if env_file:
+    for line in Path(env_file).read_text(encoding="utf-8").splitlines():
+      key, separator, value = line.partition("=")
+      if separator and key.strip() == "BUYBETTER_DATABASE_URL":
+        return value.strip().strip("'\"")
+  return ""
+
+
 def main() -> None:
-  source_url = os.environ.get("BUYBETTER_SOURCE_DATABASE_URL", "").strip()
+  source_url = _source_url()
   if not source_url:
-    raise SystemExit("BUYBETTER_SOURCE_DATABASE_URL is required")
+    raise SystemExit("A source database URL is required")
   count = copy_users(source_url)
   print(f"Copied {count} user account(s); no other records were transferred")
 
