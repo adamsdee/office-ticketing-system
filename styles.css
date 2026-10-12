@@ -1852,6 +1852,7 @@ dialog::backdrop {
 
 .danger-action {
   background: var(--red);
+  color: #fff;
 }
 
 .toast-region {
