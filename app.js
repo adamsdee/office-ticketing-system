@@ -3703,6 +3703,7 @@ function openAppAction({ title, message = "", input = false, label = "", value =
   dialog.dataset.input = String(input);
   dialog.dataset.required = String(required);
   confirmButton.textContent = confirmLabel;
+  confirmButton.classList.toggle("primary-action", !danger);
   confirmButton.classList.toggle("danger-action", danger);
   return new Promise((resolve) => {
     appActionResolver = resolve;
