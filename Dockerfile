@@ -1,4 +1,4 @@
-FROM python:3.13-alpine AS runtime
+FROM python:3.15-alpine AS runtime
 
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
