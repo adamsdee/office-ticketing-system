@@ -1140,6 +1140,9 @@ function renderClock() {
   byId("dashboardClock").innerHTML = markup;
   byId("assetClock").innerHTML = markup;
   byId("backendClock").innerHTML = markup;
+  if (byId("dashboardWelcomeDate")) {
+    byId("dashboardWelcomeDate").innerHTML = `<span class="welcome-date-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 3v4M16 3v4M4 9h16" /></svg></span><span><strong>${escapeHtml(time)}</strong> &nbsp; ${escapeHtml(date)}</span>`;
+  }
 }
 
 function readCookie(name) {
@@ -1273,6 +1276,7 @@ function refreshTimeSensitiveUi() {
 
 function dashboardMetricValues(tickets) {
   return {
+    new: tickets.filter((ticket) => ticket.status === "Waiting").length,
     waiting: tickets.filter((ticket) => ticket.status === "Waiting").length,
     open: tickets.filter((ticket) => currentRole() === "user"
       ? ["Open", "Reopened"].includes(ticket.status)
@@ -1289,7 +1293,8 @@ function stopClock() {
 }
 
 function renderDashboard() {
-  const tickets = visibleTickets();
+  const managerMode = canManage();
+  const tickets = managerMode ? [...scopedTickets()].sort(ticketCreatedSort) : visibleTickets();
   const values = dashboardMetricValues(tickets);
   const late = values.late;
   const metrics = currentRole() === "user"
@@ -1308,6 +1313,13 @@ function renderDashboard() {
   byId("metricGrid").innerHTML = metrics
     .map(([key, label, value, color]) => `<article class="metric-card" data-dashboard-metric="${key}" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
     .join("");
+  byId("view-dashboard").classList.toggle("manager-dashboard-view", managerMode);
+  byId("managerDashboard").classList.toggle("is-hidden", !managerMode);
+  byId("standardDashboardOverview").classList.toggle("is-hidden", managerMode);
+  byId("dashboardAssetsPanel").classList.toggle("is-hidden", !managerMode);
+  byId("dashboardActivityTitle").textContent = managerMode ? "Recent Activity" : "Activity & SLA Watch";
+  byId("slaHealth").classList.toggle("is-hidden", managerMode);
+  if (managerMode) renderManagerDashboard(tickets, values);
   byId("workQueue").innerHTML = tickets.slice(0, 5).map(renderQueueItem).join("") || emptyState("No visible tickets.");
   byId("workQueue").querySelectorAll("[data-queue-ticket]").forEach((item) => {
     item.addEventListener("click", () => openTicketFromQueue(item.dataset.queueTicket));
@@ -1318,13 +1330,151 @@ function renderDashboard() {
       }
     });
   });
-  byId("activityFeed").innerHTML =
-    visibleActivityLogs()
-      .slice(-6)
-      .reverse()
-      .map(renderActivityLogItem)
-      .join("") || emptyState("No activity in your scope.");
+  const recentActivity = [...visibleActivityLogs()]
+    .sort((a, b) => dateFromText(b.at).getTime() - dateFromText(a.at).getTime())
+    .slice(0, 6);
+  byId("activityFeed").innerHTML = managerMode
+    ? recentActivity.map(renderDashboardActivityItem).join("") || emptyState("No activity in your scope.")
+    : recentActivity.map(renderActivityLogItem).join("") || emptyState("No activity in your scope.");
   byId("slaHealth").textContent = late ? `${late} late` : "Healthy";
+}
+
+function renderManagerDashboard(tickets, values) {
+  const user = currentUser();
+  byId("dashboardWelcome").textContent = `Welcome Back, ${user?.firstName || "User"}!`;
+
+  const comparisonTotal = values.new + values.treated;
+  const treatedPercent = comparisonTotal ? Math.round((values.treated / comparisonTotal) * 100) : 0;
+  byId("ticketGauge").style.setProperty("--gauge-value", `${treatedPercent * 1.8}deg`);
+  byId("ticketGauge").setAttribute("aria-label", `${values.new} new tickets and ${values.treated} treated tickets; ${treatedPercent}% treated`);
+  byId("ticketGaugePercent").textContent = `${treatedPercent}%`;
+  byId("gaugeNewCount").textContent = values.new;
+  byId("gaugeTreatedCount").textContent = values.treated;
+
+  const legend = [
+    ["open", "Open", values.open, "var(--primary)"],
+    ["late", "Late", values.late, "var(--red)"],
+    ["assigned", "Assigned", values.assigned, "var(--teal)"],
+    ["treated", "Treated", values.treated, "var(--green)"],
+  ];
+  byId("managerTicketLegend").innerHTML = legend.map(([key, label, value, color]) => `
+    <article class="ticket-legend-item" data-dashboard-metric="${key}">
+      <span class="ticket-legend-color" style="--legend-color:${color}" aria-hidden="true"></span>
+      <span>${escapeHtml(label)}</span><strong>${value}</strong>
+    </article>`).join("");
+
+  const timing = dashboardTimingValues(tickets);
+  const timingRows = [
+    ["average", "Average time spent", timing.average, "Average resolution time"],
+    ["quickest", "Quickest ticket", timing.quickest, "Shortest resolution time"],
+    ["latest", "Latest ticket", timing.latest, "Most recently treated ticket"],
+    ["paused", "Timers paused", String(timing.pausedCount), "Tickets paused now or previously"],
+    ["longest", "Longest timer pause", timing.longestPause, "Longest accumulated pause"],
+  ];
+  byId("managerTimingMetrics").innerHTML = timingRows.map(([icon, label, value, hint]) => `
+    <article class="timing-metric-item">
+      <span class="timing-icon timing-${icon}" aria-hidden="true">${dashboardMetricIcon(icon)}</span>
+      <span><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><em>${escapeHtml(hint)}</em></span>
+    </article>`).join("");
+
+  const requesterCounts = new Map();
+  tickets.forEach((ticket) => requesterCounts.set(ticket.requesterId, (requesterCounts.get(ticket.requesterId) || 0) + 1));
+  const leaders = [...requesterCounts.entries()]
+    .map(([personId, count]) => ({ person: personById(personId), personId, count }))
+    .sort((a, b) => b.count - a.count || fullName(a.person).localeCompare(fullName(b.person)));
+  byId("usageLeaderboard").innerHTML = leaders.map((leader, index) => `
+    <article class="leaderboard-row" role="listitem">
+      <span class="leaderboard-rank">${index + 1}</span>
+      <span class="leaderboard-avatar">${escapeHtml(leader.person ? personInitials(leader.person) : "?")}</span>
+      <span class="leaderboard-person"><strong>${escapeHtml(leader.person ? fullName(leader.person) : personName(leader.personId))}</strong><small>${escapeHtml(leader.person?.department || "User")}</small></span>
+      <span class="leaderboard-total"><strong>${leader.count}</strong><small>${leader.count === 1 ? "ticket" : "tickets"}</small></span>
+    </article>`).join("") || emptyState("No ticket usage yet.");
+
+  const activeAssets = state.assets.filter((asset) => !asset.archived);
+  const assetCounts = {
+    total: activeAssets.length,
+    laptops: activeAssets.filter((asset) => assetDeviceMatches(asset, ["laptop", "notebook"])).length,
+    phones: activeAssets.filter((asset) => assetDeviceMatches(asset, ["phone", "mobile", "smartphone"])).length,
+    pos: activeAssets.filter((asset) => assetDeviceMatches(asset, ["pos", "point of sale", "payment terminal"])).length,
+  };
+  const assetRows = [
+    ["Total Assets", assetCounts.total, "assets-total"],
+    ["Laptops", assetCounts.laptops, "assets-laptop"],
+    ["Phones", assetCounts.phones, "assets-phone"],
+    ["POS", assetCounts.pos, "assets-pos"],
+  ];
+  byId("dashboardAssetSummary").innerHTML = assetRows.map(([label, value, icon]) => `
+    <article class="asset-summary-row"><span class="asset-summary-icon ${icon}" aria-hidden="true">${dashboardMetricIcon(icon)}</span><span>${escapeHtml(label)}</span><strong>${value}</strong></article>`).join("");
+}
+
+function dashboardTimingValues(tickets) {
+  const treated = tickets
+    .filter(isTreated)
+    .map((ticket) => {
+      const completedAt = ticket.resolvedAt || ticket.closedAt || ticket.treatedAt;
+      const duration = completedAt ? Math.max(0, dateFromText(completedAt).getTime() - dateFromText(ticket.createdAt).getTime() - Number(ticket.totalPausedMs || 0)) : 0;
+      return { ticket, completedAt, duration };
+    })
+    .filter((item) => item.completedAt);
+  const durations = treated.map((item) => item.duration);
+  const average = durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null;
+  const quickest = durations.length ? Math.min(...durations) : null;
+  const latest = treated.sort((a, b) => dateFromText(b.completedAt).getTime() - dateFromText(a.completedAt).getTime())[0]?.duration ?? null;
+  const pauseDurations = tickets.map(ticketPauseDuration).filter((value) => value > 0);
+  return {
+    average: formatDashboardDuration(average),
+    quickest: formatDashboardDuration(quickest),
+    latest: formatDashboardDuration(latest),
+    pausedCount: pauseDurations.length,
+    longestPause: formatDashboardDuration(pauseDurations.length ? Math.max(...pauseDurations) : null),
+  };
+}
+
+function ticketPauseDuration(ticket) {
+  const currentPause = ticket.slaPaused && ticket.slaPausedAt
+    ? Math.max(0, appNow().getTime() - dateFromText(ticket.slaPausedAt).getTime())
+    : 0;
+  return Number(ticket.totalPausedMs || 0) + currentPause;
+}
+
+function formatDashboardDuration(milliseconds) {
+  if (milliseconds === null || milliseconds === undefined) return "No data";
+  const totalMinutes = Math.max(0, Math.round(milliseconds / 60000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function assetDeviceMatches(asset, names) {
+  const device = String(asset.device || "").trim().toLowerCase();
+  return names.some((name) => device === name || device.includes(name));
+}
+
+function dashboardMetricIcon(name) {
+  const icons = {
+    average: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>',
+    quickest: '<svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>',
+    latest: '<svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 3v4M16 3v4M4 9h16"/></svg>',
+    paused: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 8v8M15 8v8"/></svg>',
+    longest: '<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>',
+    "assets-total": '<svg viewBox="0 0 24 24"><path d="M4 7 12 3l8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10"/></svg>',
+    "assets-laptop": '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1"/><path d="M2 19h20"/></svg>',
+    "assets-phone": '<svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4M11 19h2"/></svg>',
+    "assets-pos": '<svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 5h8v5H8zM8 14h2M12 14h2M16 14h1M8 17h2M12 17h2M16 17h1"/></svg>',
+  };
+  return icons[name] || icons.average;
+}
+
+function renderDashboardActivityItem(log) {
+  const actor = personById(log.actorId);
+  return `<article class="dashboard-activity-item">
+    <span class="activity-avatar">${escapeHtml(actor ? personInitials(actor) : "?")}</span>
+    <span class="activity-copy"><strong>${escapeHtml(personName(log.actorId, "System"))}</strong><span>${escapeHtml(formatActionName(log.action))}</span><small>${escapeHtml(log.details)}</small></span>
+    <time datetime="${escapeAttribute(log.at)}">${escapeHtml(formatDisplayDateTime(log.at))}</time>
+  </article>`;
 }
 
 function renderQueueItem(ticket) {

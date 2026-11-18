@@ -87,6 +87,19 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('["open", "Open", values.open', self.javascript)
     self.assertIn('["assigned", "Assigned", values.assigned', self.javascript)
 
+  def test_manager_dashboard_uses_live_ticket_asset_and_activity_data(self):
+    for element_id in (
+      "managerDashboard", "dashboardWelcome", "ticketGauge", "managerTicketLegend",
+      "managerTimingMetrics", "usageLeaderboard", "dashboardAssetSummary", "activityFeed",
+    ):
+      self.assertIn(f'id="{element_id}"', self.html)
+    self.assertIn("const managerMode = canManage()", self.javascript)
+    self.assertIn("function dashboardTimingValues(tickets)", self.javascript)
+    self.assertIn("function ticketPauseDuration(ticket)", self.javascript)
+    self.assertIn("function renderDashboardActivityItem(log)", self.javascript)
+    self.assertIn("state.assets.filter((asset) => !asset.archived)", self.javascript)
+    self.assertIn("requesterCounts.set(ticket.requesterId", self.javascript)
+
   def test_account_and_page_headers_omit_redundant_role_labels(self):
     self.assertNotIn("Signed in as", self.html)
     self.assertNotIn('id="eyebrow"', self.html)
