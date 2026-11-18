@@ -774,6 +774,19 @@ function bindEvents() {
   });
   byId("newTicketTop").addEventListener("click", openTicketDialog);
   byId("resetDemo").addEventListener("click", resetDemoData);
+  byId("globalSearch").addEventListener("input", renderGlobalSearchResults);
+  byId("globalSearch").addEventListener("focus", renderGlobalSearchResults);
+  byId("globalSearch").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      const firstResult = byId("globalSearchResults").querySelector("[data-global-result]");
+      if (firstResult) openGlobalSearchResult(firstResult.dataset.globalResult);
+    }
+    if (event.key === "Escape") closeGlobalSearchResults();
+  });
+  byId("globalSearchResults").addEventListener("click", (event) => {
+    const result = event.target.closest("[data-global-result]");
+    if (result) openGlobalSearchResult(result.dataset.globalResult);
+  });
   byId("ticketSearch").addEventListener("input", renderTickets);
   byId("ticketSearchButton").addEventListener("click", renderTickets);
   byId("ticketSearch").addEventListener("keydown", (event) => {
@@ -865,6 +878,7 @@ function bindEvents() {
     renderKnowledge();
   });
   document.addEventListener("click", closeKnowledgeSuggestionsFromOutside);
+  document.addEventListener("click", closeGlobalSearchFromOutside);
   byId("downloadLogs").addEventListener("click", downloadVisibleLogs);
   byId("activityFilterToggle").addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1114,10 +1128,123 @@ function switchView(view) {
   renderCurrentView();
 }
 
+function globalSearchResults(query) {
+  const term = query.trim().toLowerCase();
+  if (term.length < 2) return [];
+  const matches = (values) => values.filter(Boolean).join(" ").toLowerCase().includes(term);
+  const results = [];
+
+  scopedTickets().forEach((ticket) => {
+    if (matches([JSON.stringify(ticket), personName(ticket.requesterId), personName(ticket.assignedToId)])) {
+      results.push({ key: `ticket:${ticket.id}`, type: "Ticket", title: `${ticket.id} · ${ticket.title}`, meta: `${ticket.status} · ${personName(ticket.requesterId)}` });
+    }
+  });
+  visiblePeople().forEach((person) => {
+    if (matches([JSON.stringify(person), fullName(person), roles[person.role]?.label])) {
+      results.push({ key: `person:${person.id}`, type: "User", title: fullName(person), meta: `${person.email} · ${person.department || "No department"}` });
+    }
+  });
+  state.assets.filter((asset) => !asset.archived).forEach((asset) => {
+    if (matches([JSON.stringify(asset), asset.currentUser])) {
+      results.push({ key: `asset:${asset.id}`, type: "Asset", title: `${asset.device} · ${asset.brandModel}`, meta: `${asset.serialNumber} · ${asset.status}` });
+    }
+  });
+  state.articles.map(normalizeArticle).filter((article) => canManage() || article.published !== false).forEach((article) => {
+    if (matches([article.title, article.category, article.visibility, article.content])) {
+      results.push({ key: `article:${encodeURIComponent(article.title)}`, type: "Knowledge", title: article.title, meta: `${article.category} · ${article.visibility}` });
+    }
+  });
+  visibleActivityLogs().forEach((log) => {
+    if (matches([log.id, log.at, log.action, formatActionName(log.action), log.details, personName(log.actorId)])) {
+      results.push({ key: `log:${log.id}`, type: "Activity", title: formatActionName(log.action), meta: `${personName(log.actorId)} · ${formatDisplayDateTime(log.at)}` });
+    }
+  });
+  if (canManage()) {
+    Object.entries(lookupOptions).forEach(([kind, options]) => {
+      (options || []).forEach((option) => {
+        const value = typeof option === "string" ? option : option.value;
+        if (matches([kind, value])) results.push({ key: `setting:${encodeURIComponent(kind)}`, type: "Setting", title: value, meta: `${formatActionName(kind)} option` });
+      });
+    });
+  }
+  return results.slice(0, 30);
+}
+
+function renderGlobalSearchResults() {
+  const input = byId("globalSearch");
+  const container = byId("globalSearchResults");
+  const query = input.value;
+  const results = globalSearchResults(query);
+  if (query.trim().length < 2) {
+    closeGlobalSearchResults();
+    return;
+  }
+  container.innerHTML = results.map((result, index) => `<button class="global-search-result" type="button" role="option" data-global-result="${escapeAttribute(result.key)}">
+    <span class="global-search-result-icon" aria-hidden="true">${globalSearchResultIcon(result.type)}</span>
+    <span><strong>${escapeHtml(result.title)}</strong><small>${escapeHtml(result.meta)}</small></span>
+    <em>${escapeHtml(result.type)}</em>
+  </button>`).join("") || emptyState("No matching records found.");
+  container.classList.remove("is-hidden");
+  input.setAttribute("aria-expanded", "true");
+}
+
+function globalSearchResultIcon(type) {
+  const icons = { Ticket: "#", User: "U", Asset: "A", Knowledge: "K", Activity: "L", Setting: "S" };
+  return icons[type] || "·";
+}
+
+function openGlobalSearchResult(key) {
+  const [type, ...idParts] = String(key).split(":");
+  const id = idParts.join(":");
+  byId("globalSearch").value = "";
+  closeGlobalSearchResults();
+  if (type === "ticket") {
+    state.activeTicketId = id;
+    ticketDetailOpen = true;
+    state.ticketFilter = "all";
+    byId("ticketSearch").value = "";
+    switchView("tickets");
+  } else if (type === "person") {
+    state.peopleSearch = "";
+    switchView("users");
+    openPeopleDetailLayer(id);
+  } else if (type === "asset") {
+    const asset = state.assets.find((item) => item.id === id);
+    state.assetSearch = asset?.serialNumber || asset?.device || id;
+    switchView("assets");
+  } else if (type === "article") {
+    const title = decodeURIComponent(id);
+    state.knowledgeSearch = "";
+    state.activeArticleTitle = title;
+    expandedKnowledgeArticleTitle = title;
+    switchView("knowledge");
+  } else if (type === "log") {
+    state.activityLogFilters.search = "";
+    switchView("backend");
+    selectActivityLog(id);
+  } else if (type === "setting") {
+    switchView("settings");
+  }
+}
+
+function closeGlobalSearchResults() {
+  byId("globalSearchResults").classList.add("is-hidden");
+  byId("globalSearch").setAttribute("aria-expanded", "false");
+}
+
+function closeGlobalSearchFromOutside(event) {
+  if (event.target.closest(".global-search-wrap")) return;
+  closeGlobalSearchResults();
+}
+
 function renderCurrentView() {
   document.querySelectorAll(".view").forEach((view) => view.classList.remove("active-view"));
   byId(`view-${state.activeView}`).classList.add("active-view");
+  const managerDashboardActive = canManage() && state.activeView === "dashboard";
   byId("pageTitle").textContent = viewLabels[state.activeView];
+  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive);
+  byId("globalSearchWrap").classList.toggle("is-hidden", !managerDashboardActive);
+  if (!managerDashboardActive) closeGlobalSearchResults();
   byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
   byId("resetDemo").hidden = !canManage();
   renderClock();

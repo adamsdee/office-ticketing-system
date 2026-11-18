@@ -100,6 +100,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("state.assets.filter((asset) => !asset.archived)", self.javascript)
     self.assertIn("requesterCounts.set(ticket.requesterId", self.javascript)
 
+  def test_manager_dashboard_global_search_covers_system_records(self):
+    self.assertIn('id="globalSearch"', self.html)
+    self.assertIn('id="globalSearchResults"', self.html)
+    self.assertNotIn('class="manager-welcome-mark"', self.html)
+    self.assertIn("function globalSearchResults(query)", self.javascript)
+    for source in ("scopedTickets()", "visiblePeople()", "state.assets", "state.articles", "visibleActivityLogs()", "lookupOptions"):
+      self.assertIn(source, self.javascript)
+    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive)', self.javascript)
+
   def test_account_and_page_headers_omit_redundant_role_labels(self):
     self.assertNotIn("Signed in as", self.html)
     self.assertNotIn('id="eyebrow"', self.html)

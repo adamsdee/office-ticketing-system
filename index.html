@@ -64,6 +64,13 @@
         <header class="topbar">
           <div>
             <h1 id="pageTitle">Dashboard</h1>
+            <div id="globalSearchWrap" class="global-search-wrap is-hidden">
+              <label class="global-search-box" for="globalSearch">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+                <input id="globalSearch" type="search" placeholder="Search tickets, users, assets, knowledge, logs..." autocomplete="off" aria-label="Search everything in the system" aria-controls="globalSearchResults" aria-expanded="false" />
+              </label>
+              <div id="globalSearchResults" class="global-search-results is-hidden" role="listbox" aria-label="System search results"></div>
+            </div>
           </div>
           <div class="topbar-actions">
             <div class="notification-wrap">
@@ -92,9 +99,6 @@
                 <p class="eyebrow">Service desk overview</p>
                 <h2 id="dashboardWelcome">Welcome Back!</h2>
                 <div id="dashboardWelcomeDate" class="manager-welcome-date"></div>
-              </div>
-              <div class="manager-welcome-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 3v4M16 3v4M4 9h16" /></svg>
               </div>
             </header>
 
