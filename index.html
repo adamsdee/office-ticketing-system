@@ -280,6 +280,7 @@
                   <option value="icons">Icons</option>
                   <option value="content">Content</option>
                 </select></label>
+                <button id="downloadPeopleTemplate" class="secondary-action" type="button" data-tooltip="Download the CSV format required for bulk user upload.">Download Template</button>
                 <button id="bulkUploadPeople" class="secondary-action" type="button" data-tooltip="Bulk upload users from an Excel workbook, CSV, or TSV file.">Bulk Upload</button>
                 <button id="addUser" class="secondary-action" type="button" data-tooltip="Create a new employee login profile.">+ Add User</button>
                 <input id="peopleUploadInput" class="is-hidden" type="file" accept=".xlsx,.csv,.tsv,.txt" />
@@ -313,22 +314,16 @@
         </section>
 
         <section id="view-settings" class="view" aria-label="Settings">
-          <div class="settings-grid">
-            <section class="panel">
+          <div class="settings-dashboard-layout">
+            <section class="panel settings-ticket-panel">
               <div class="panel-heading">
                 <h2>Ticket Customization</h2>
                 <button id="addLookup" class="secondary-action" type="button" data-tooltip="Add a ticket dropdown option such as a team, priority, or status.">+ Add Option</button>
               </div>
               <div id="lookupList" class="lookup-list"></div>
             </section>
-            <section class="panel">
-              <div class="panel-heading">
-                <h2>Role Access</h2>
-                <span class="hint">Editable by Super Admin/Admin</span>
-              </div>
-              <div id="roleMatrix" class="role-matrix"></div>
-            </section>
-            <section class="panel">
+            <div class="settings-side-stack">
+            <section class="panel settings-email-panel">
               <div class="panel-heading">
                 <h2>Email Notifications</h2>
                 <span class="hint">SMTP setup</span>
@@ -356,7 +351,7 @@
                 <p id="emailSetupStatus" class="meta"></p>
               </div>
             </section>
-            <section class="panel">
+            <section class="panel settings-time-panel">
               <div class="panel-heading">
                 <h2>Time & Date</h2>
                 <span class="hint">Admin controlled</span>
@@ -371,19 +366,28 @@
                 <button id="saveTimeSettings" class="primary-action" type="button" data-tooltip="Save dashboard time and timezone settings.">Save Time Settings</button>
               </div>
               <p id="timeSettingsStatus" class="meta"></p>
+              <div class="settings-sla-section">
+                <div class="panel-heading">
+                  <h3>Ticket SLA</h3>
+                  <span class="hint">Applied to newly created tickets</span>
+                </div>
+                <div class="sla-time-inputs">
+                  <label>Hours<input id="slaTreatmentHours" type="number" min="0" max="720" step="1" /></label>
+                  <label>Minutes<input id="slaTreatmentMinutes" type="number" min="0" max="59" step="1" /></label>
+                </div>
+                <div class="dialog-actions sla-save-row">
+                  <button id="saveSlaSettings" class="primary-action" type="button">Save SLA Time</button>
+                </div>
+                <p id="slaSettingsStatus" class="meta"></p>
+              </div>
             </section>
-            <section class="panel">
+            </div>
+            <section class="panel settings-role-panel">
               <div class="panel-heading">
-                <h2>Ticket SLA</h2>
-                <span class="hint">Applied to newly created tickets</span>
+                <h2>Role Access</h2>
+                <span class="hint">Editable by Super Admin/Admin</span>
               </div>
-              <div class="form-grid">
-                <label>Treatment time (hours)<input id="slaTreatmentHours" type="number" min="1" max="720" step="1" /></label>
-              </div>
-              <div class="dialog-actions">
-                <button id="saveSlaSettings" class="primary-action" type="button">Save SLA Time</button>
-              </div>
-              <p id="slaSettingsStatus" class="meta"></p>
+              <div id="roleMatrix" class="role-matrix"></div>
             </section>
           </div>
         </section>
@@ -396,7 +400,6 @@
                 <h2>Logs</h2>
                 <div class="activity-log-heading-actions">
                   <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
-                  <label class="activity-sort-control">Order<select id="activitySortOrder"><option value="desc">Newest to oldest</option><option value="asc">Oldest to newest</option></select></label>
                 </div>
               </div>
               <div class="activity-log-searchbar">
@@ -415,8 +418,10 @@
                   </div>
                 </div>
                 <button id="activitySearchButton" class="primary-action" type="button" data-tooltip="Search activity logs.">Search</button>
+                <label class="activity-sort-control">Order<select id="activitySortOrder"><option value="desc">Newest to oldest</option><option value="asc">Oldest to newest</option></select></label>
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
+              <nav id="activityLogPagination" class="activity-log-pagination" aria-label="Activity log pages"></nav>
             </section>
             <section class="panel operations-summary-panel">
               <div class="panel-heading">
@@ -463,12 +468,16 @@
   </dialog>
 
   <dialog id="monthlyReportDialog" aria-labelledby="monthlyReportTitle">
-    <form method="dialog" class="dialog-card small-dialog">
+    <form method="dialog" class="dialog-card monthly-report-dialog-card">
       <div class="dialog-heading">
         <h2 id="monthlyReportTitle">Download Monthly Report</h2>
         <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
       </div>
-      <p class="meta">Choose the information to include for the current month.</p>
+      <p class="meta">Choose the information and date range to include.</p>
+      <div class="report-date-grid">
+        <label>From<input id="monthlyReportFrom" type="date" /></label>
+        <label>To<input id="monthlyReportTo" type="date" /></label>
+      </div>
       <div class="report-option-list">
         <label class="inline-check"><input type="checkbox" data-report-section="tickets" checked />Tickets</label>
         <label class="inline-check"><input type="checkbox" data-report-section="users" />Users</label>

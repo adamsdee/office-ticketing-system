@@ -107,7 +107,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function globalSearchResults(query)", self.javascript)
     for source in ("scopedTickets()", "visiblePeople()", "state.assets", "state.articles", "visibleActivityLogs()", "lookupOptions"):
       self.assertIn(source, self.javascript)
-    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend")', self.javascript)
+    self.assertIn('["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
 
   def test_manager_dashboard_uses_compact_labels_and_plain_english_activity(self):
     for removed_text in (
@@ -373,7 +373,7 @@ class FrontendSecurityTests(unittest.TestCase):
   def test_sla_logs_attachments_confirmation_and_reports_are_wired(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
     attachments = (Path(__file__).resolve().parent.parent / "backend" / "attachments.py").read_text(encoding="utf-8")
-    for element_id in ("slaTreatmentHours", "activitySortOrder", "ticketCreateAttachment", "monthlyReportCard", "monthlyReportDialog"):
+    for element_id in ("slaTreatmentHours", "slaTreatmentMinutes", "activitySortOrder", "activityLogPagination", "ticketCreateAttachment", "monthlyReportCard", "monthlyReportDialog", "monthlyReportFrom", "monthlyReportTo", "downloadPeopleTemplate"):
       self.assertIn(f'id="{element_id}"', self.html)
     self.assertIn('backend: "Activity Log"', self.javascript)
     self.assertIn('sortOrder: "desc"', self.javascript)
@@ -391,10 +391,10 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('class="panel backend-logs-panel"', self.html)
     self.assertIn('class="panel operations-summary-panel"', self.html)
     self.assertIn('grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr)', self.css)
-    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend")', self.javascript)
+    self.assertIn('["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
     self.assertNotIn('byId("backendMetrics").innerHTML', self.javascript)
     self.assertIn('class="activity-log-heading-actions"', self.html)
-    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*height:\s*calc\(100dvh - 128px\)")
+    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*height:\s*calc\(100dvh - 126px\)")
     self.assertRegex(self.css, r"\.workspace\s*\{[^}]*overflow-x:\s*hidden")
     self.assertIn(".workspace > .view", self.css)
 

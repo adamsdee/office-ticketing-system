@@ -79,11 +79,12 @@ const defaultState = {
     dateFrom: "",
     dateTo: "",
     sortOrder: "desc",
+    page: 1,
   },
   activeHistoryTicketId: null,
   notifications: [],
   assetCounterConfig: ["Laptop", "Mobile Phone", "POS"],
-  slaSettings: { treatmentHours: 24 },
+  slaSettings: { treatmentHours: 24, treatmentMinutes: 0 },
   notificationSettings: {
     emailEnabled: false,
     smtpHost: "",
@@ -768,7 +769,7 @@ function bindEvents() {
   });
   byId("forgotPassword").addEventListener("click", requestPasswordReset);
   byId("logoutButton").addEventListener("click", logout);
-  byId("openMonthlyReport").addEventListener("click", () => byId("monthlyReportDialog").showModal());
+  byId("openMonthlyReport").addEventListener("click", openMonthlyReportDialog);
   byId("downloadMonthlyReport").addEventListener("click", downloadMonthlyReport);
   byId("brandHomeButton").addEventListener("click", () => {
     closeMobileMenu();
@@ -834,6 +835,7 @@ function bindEvents() {
   byId("showUserPassword").addEventListener("change", toggleUserPasswordVisibility);
   byId("userPassword").addEventListener("input", updateUserPasswordCriteria);
   byId("bulkUploadPeople").addEventListener("click", () => byId("peopleUploadInput").click());
+  byId("downloadPeopleTemplate").addEventListener("click", downloadPeopleTemplate);
   byId("peopleUploadInput").addEventListener("change", importPeopleRegister);
   byId("peopleSearch").addEventListener("input", () => {
     state.peopleSearch = byId("peopleSearch").value.trim();
@@ -896,6 +898,7 @@ function bindEvents() {
   byId("activitySearchButton").addEventListener("click", applyActivitySearch);
   byId("activitySortOrder").addEventListener("change", () => {
     state.activityLogFilters.sortOrder = byId("activitySortOrder").value;
+    state.activityLogFilters.page = 1;
     saveState();
     renderBackend();
   });
@@ -1256,7 +1259,7 @@ function renderCurrentView() {
   byId(`view-${state.activeView}`).classList.add("active-view");
   const managerDashboardActive = canManage() && state.activeView === "dashboard";
   byId("pageTitle").textContent = viewLabels[state.activeView];
-  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend");
+  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || ["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView));
   byId("globalSearchWrap").classList.toggle("is-hidden", !managerDashboardActive);
   if (!managerDashboardActive) closeGlobalSearchResults();
   byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
@@ -3081,6 +3084,12 @@ function findPeopleHeaderRow(rows) {
   });
 }
 
+function downloadPeopleTemplate() {
+  const headers = ["First Name", "Last Name", "Email", "Department", "Role", "Username", "Team", "Team Lead", "Password"];
+  downloadText("people-import-template.csv", headers.map(csvEscape).join(","));
+  notify("People import template downloaded.");
+}
+
 function peopleRecordValue(record, keys) {
   for (const key of keys) {
     const normalizedKey = normalizeHeader(key);
@@ -3473,19 +3482,24 @@ async function resetTimeSettings() {
 }
 
 function renderSlaSettings() {
-  const hours = Number(state.slaSettings?.treatmentHours || 24);
+  const hours = Number(state.slaSettings?.treatmentHours ?? 24);
+  const minutes = Number(state.slaSettings?.treatmentMinutes || 0);
   byId("slaTreatmentHours").value = hours;
+  byId("slaTreatmentMinutes").value = minutes;
   byId("slaTreatmentHours").disabled = !canManage();
+  byId("slaTreatmentMinutes").disabled = !canManage();
   byId("saveSlaSettings").hidden = !canManage();
-  byId("slaSettingsStatus").textContent = `New tickets receive ${hours} hour${hours === 1 ? "" : "s"} before becoming late.`;
+  const duration = [hours ? `${hours} hour${hours === 1 ? "" : "s"}` : "", minutes ? `${minutes} minute${minutes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  byId("slaSettingsStatus").textContent = `New tickets receive ${duration || "0 minutes"} before becoming late.`;
 }
 
 async function saveSlaSettings() {
   if (!canManage()) return notify("Only Super Admin and Admin can update SLA time.");
   const treatmentHours = Number(byId("slaTreatmentHours").value);
-  if (!Number.isInteger(treatmentHours) || treatmentHours < 1 || treatmentHours > 720) return notify("SLA time must be between 1 and 720 hours.");
+  const treatmentMinutes = Number(byId("slaTreatmentMinutes").value);
+  if (!Number.isInteger(treatmentHours) || treatmentHours < 0 || treatmentHours > 720 || !Number.isInteger(treatmentMinutes) || treatmentMinutes < 0 || treatmentMinutes > 59 || treatmentHours + treatmentMinutes === 0) return notify("Enter an SLA between 1 minute and 720 hours 59 minutes.");
   try {
-    await apiRequest("/api/settings/slaSettings", { method: "PUT", body: JSON.stringify({ value: { treatmentHours } }) });
+    await apiRequest("/api/settings/slaSettings", { method: "PUT", body: JSON.stringify({ value: { treatmentHours, treatmentMinutes } }) });
     await hydrateFromBackend();
     notify("Ticket SLA time saved.");
   } catch (error) { notify(error.message); }
@@ -3529,19 +3543,51 @@ function renderBackend() {
     const difference = dateFromText(b.at).getTime() - dateFromText(a.at).getTime();
     return sortOrder === "asc" ? -difference : difference;
   });
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(orderedLogs.length / pageSize));
+  const currentPage = Math.min(pageCount, Math.max(1, Number(state.activityLogFilters.page || 1)));
+  state.activityLogFilters.page = currentPage;
+  const pageLogs = orderedLogs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   if (activityDetailOpen && !orderedLogs.some((log) => log.id === state.activeActivityLogId)) closeActivityDetailLayer(false);
-  byId("activityLogList").innerHTML = orderedLogs.map((log) => renderActivityLogItem(log, log.id === state.activeActivityLogId)).join("") || emptyState("No activity logs visible.");
+  byId("activityLogList").innerHTML = pageLogs.map((log) => renderActivityLogItem(log, log.id === state.activeActivityLogId)).join("") || emptyState("No activity logs visible.");
   byId("activityLogList").querySelectorAll("[data-log-id]").forEach((button) => button.addEventListener("click", () => selectActivityLog(button.dataset.logId)));
+  renderActivityLogPagination(currentPage, pageCount, orderedLogs.length);
   renderActivityLogDetail(activityDetailOpen ? orderedLogs.find((log) => log.id === state.activeActivityLogId) : null);
   byId("operationsSummary").innerHTML = [
     ["Backend Scope", currentRole() === "super_admin" ? "All users, tickets, history, and logs" : "All non-Super Admin users, tickets, and logs"],
     ["History Control", currentRole() === "super_admin" ? "Can edit and download ticket history" : "Can download ticket history only"],
     ["Asset Register", "Super Admin and Admin can add, edit, bulk upload, download, and audit assets"],
     ["Queue Assignment", "New tickets route to the active Admin with the lowest active workload; category remains for reporting and filtering"],
-    ["Late Rule", `Any untreated ticket after ${Number(state.slaSettings?.treatmentHours || 24)} hours is flagged late`],
+    ["Late Rule", `Any untreated ticket after ${formatSlaDuration()} is flagged late`],
   ]
     .map(([title, value]) => `<article class="article-card"><strong>${title}</strong><p class="meta">${value}</p></article>`)
     .join("");
+}
+
+function formatSlaDuration() {
+  const hours = Number(state.slaSettings?.treatmentHours ?? 24);
+  const minutes = Number(state.slaSettings?.treatmentMinutes || 0);
+  return [hours ? `${hours} hour${hours === 1 ? "" : "s"}` : "", minutes ? `${minutes} minute${minutes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") || "24 hours";
+}
+
+function renderActivityLogPagination(currentPage, pageCount, totalLogs) {
+  const pagination = byId("activityLogPagination");
+  if (!totalLogs || pageCount <= 1) {
+    pagination.innerHTML = "";
+    pagination.classList.toggle("is-hidden", pageCount <= 1);
+    return;
+  }
+  pagination.classList.remove("is-hidden");
+  const windowStart = Math.floor((currentPage - 1) / 5) * 5 + 1;
+  const windowEnd = Math.min(pageCount, windowStart + 4);
+  const pages = [];
+  for (let page = windowStart; page <= windowEnd; page += 1) pages.push(`<button type="button" class="${page === currentPage ? "active" : ""}" data-activity-page="${page}" aria-label="Page ${page}" ${page === currentPage ? "aria-current=\"page\"" : ""}>${page}</button>`);
+  pagination.innerHTML = `${windowStart > 1 ? `<button type="button" data-activity-page="${windowStart - 1}" aria-label="Previous pages">‹</button>` : ""}${pages.join("")}${windowEnd < pageCount ? `<button type="button" data-activity-page="${windowEnd + 1}" aria-label="Next pages">›</button>` : ""}`;
+  pagination.querySelectorAll("[data-activity-page]").forEach((button) => button.addEventListener("click", () => {
+    state.activityLogFilters.page = Number(button.dataset.activityPage);
+    saveState();
+    renderBackend();
+  }));
 }
 
 function renderActivityLogFilters(logs) {
@@ -3576,6 +3622,7 @@ function updateActivityFilterDraft() {
 
 function applyActivitySearch() {
   state.activityLogFilters.search = byId("activitySearch").value.trim();
+  state.activityLogFilters.page = 1;
   state.activeActivityLogId = null;
   renderBackend();
 }
@@ -3586,6 +3633,7 @@ function applyActivityFilters() {
   state.activityLogFilters.user = byId("activityUserFilter").value;
   state.activityLogFilters.dateFrom = byId("activityDateFrom").value;
   state.activityLogFilters.dateTo = byId("activityDateTo").value;
+  state.activityLogFilters.page = 1;
   state.activeActivityLogId = null;
   closeActivityFilterDropdown();
   renderBackend();
@@ -3900,26 +3948,40 @@ function downloadActiveHistory() {
   saveState();
 }
 
+function openMonthlyReportDialog() {
+  const now = appNow();
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const toDateInput = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  byId("monthlyReportFrom").value = toDateInput(firstDay);
+  byId("monthlyReportTo").value = toDateInput(lastDay);
+  byId("monthlyReportDialog").showModal();
+}
+
 function downloadMonthlyReport() {
   const selected = [...byId("monthlyReportDialog").querySelectorAll("[data-report-section]:checked")].map((input) => input.dataset.reportSection);
   if (!selected.length) return notify("Select at least one report section.");
-  const now = appNow();
-  const isCurrentMonth = (value) => {
+  const fromValue = byId("monthlyReportFrom").value;
+  const toValue = byId("monthlyReportTo").value;
+  if (!fromValue || !toValue) return notify("Select both report dates.");
+  const fromDate = new Date(`${fromValue}T00:00:00`);
+  const toDate = new Date(`${toValue}T23:59:59.999`);
+  if (fromDate > toDate) return notify("The report start date must be before the end date.");
+  const isInRange = (value) => {
     const date = dateFromText(value);
-    return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+    return date >= fromDate && date <= toDate;
   };
   const lines = [];
   const addSection = (name, headers, rows) => {
     if (lines.length) lines.push("");
     lines.push(csvEscape(name), headers.map(csvEscape).join(","), ...rows.map((row) => row.map(csvEscape).join(",")));
   };
-  if (selected.includes("tickets")) addSection("Tickets", ["Ticket", "Title", "Requester", "Status", "Created"], state.tickets.filter((ticket) => isCurrentMonth(ticket.createdAt)).map((ticket) => [ticketLabel(ticket), ticket.title, personName(ticket.requesterId), ticket.status, formatDisplayDateTime(ticket.createdAt)]));
+  if (selected.includes("tickets")) addSection("Tickets", ["Ticket", "Title", "Requester", "Status", "Created"], state.tickets.filter((ticket) => isInRange(ticket.createdAt)).map((ticket) => [ticketLabel(ticket), ticket.title, personName(ticket.requesterId), ticket.status, formatDisplayDateTime(ticket.createdAt)]));
   if (selected.includes("users")) addSection("Users", ["Name", "Email", "Role", "Department", "Team"], visiblePeople().map((person) => [fullName(person), person.email, roles[person.role]?.label, person.department, person.team]));
   if (selected.includes("assets")) addSection("Assets", ["Device", "Model", "Serial", "Status", "User"], state.assets.map((asset) => [asset.device, asset.brandModel, asset.serialNumber, asset.status, asset.currentUser]));
-  if (selected.includes("logs")) addSection("Activity Logs", ["User", "Date and Time", "Activity", "Details"], visibleActivityLogs().filter((log) => isCurrentMonth(log.at)).map((log) => [personName(log.actorId, "System"), formatDisplayDateTime(log.at), formatActionName(log.action), formatActivityDetails(log)]));
+  if (selected.includes("logs")) addSection("Activity Logs", ["User", "Date and Time", "Activity", "Details"], visibleActivityLogs().filter((log) => isInRange(log.at)).map((log) => [personName(log.actorId, "System"), formatDisplayDateTime(log.at), formatActionName(log.action), formatActivityDetails(log)]));
   if (selected.includes("knowledge")) addSection("Knowledge Base", ["Title", "Category", "Visibility", "Status"], state.articles.map(normalizeArticle).map((article) => [article.title, article.category, article.visibility, article.published === false ? "Archived" : "Published"]));
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  downloadText(`buybetter-monthly-report-${month}.csv`, lines.join("\n"));
+  downloadText(`buybetter-report-${fromValue}-to-${toValue}.csv`, lines.join("\n"));
   byId("monthlyReportDialog").close();
   notify("Monthly report downloaded.");
 }

@@ -330,12 +330,15 @@ def team_member_ids(db: Session, user: User) -> set[str]:
   return set(db.scalars(select(User.id).where(User.lead_id == user.id, User.active.is_(True), User.archived.is_(False))))
 
 
-def treatment_sla_hours(db: Session) -> int:
+def treatment_sla_minutes(db: Session) -> int:
   setting = db.get(AppSetting, "slaSettings")
   try:
-    return min(720, max(1, int((setting.value if setting else {}).get("treatmentHours", 24))))
+    value = setting.value if setting else {}
+    hours = int(value.get("treatmentHours", 24))
+    minutes = int(value.get("treatmentMinutes", 0))
+    return min((720 * 60) + 59, max(1, (hours * 60) + minutes))
   except (TypeError, ValueError):
-    return 24
+    return 24 * 60
 
 
 def ticket_dict(ticket: Ticket) -> dict:
@@ -492,7 +495,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
-    "slaSettings": settings_rows.get("slaSettings", {"treatmentHours": 24}),
+    "slaSettings": settings_rows.get("slaSettings", {"treatmentHours": 24, "treatmentMinutes": 0}),
     "lookupLists": custom_lookup_lists(db) if user.role in MANAGER_ROLES else [],
     "notifications": [notification_dict(item) for item in notifications],
     "capabilities": {"attachments": settings.attachments_enabled},
@@ -531,7 +534,7 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
       "notificationSettings": rows.get("notificationSettings", {}),
       "timeSettings": rows.get("timeSettings", {}),
       "assetCounterConfig": rows.get("assetCounterConfig", {}).get("values", []),
-      "slaSettings": rows.get("slaSettings", {"treatmentHours": 24}),
+      "slaSettings": rows.get("slaSettings", {"treatmentHours": 24, "treatmentMinutes": 0}),
       "lookupLists": custom_lookup_lists(db),
     }
   notifications = list(db.scalars(select(Notification).where(
@@ -582,7 +585,7 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
   ticket = Ticket(
     id=new_id("TK"), display_number=(db.scalar(select(func.max(Ticket.display_number))) or 0) + 1,
     requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
-    status="Waiting", due_at=now + timedelta(hours=treatment_sla_hours(db)),
+    status="Waiting", due_at=now + timedelta(minutes=treatment_sla_minutes(db)),
     **normalized,
   )
   db.add(ticket)
@@ -834,7 +837,7 @@ def reopen_ticket(ticket_id: str, payload: TicketAction, request: Request, actor
   ticket.resolved_at = None
   ticket.closed_at = None
   ticket.treated_at = None
-  ticket.due_at = utcnow() + timedelta(hours=treatment_sla_hours(db))
+  ticket.due_at = utcnow() + timedelta(minutes=treatment_sla_minutes(db))
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action=f"Ticket reopened by requester from {previous_status}", details={"reason": payload.reason or ""}))
   notify_ticket_participants(db, ticket, actor, f"Ticket reopened: {ticket.title}", payload.reason or "The requester reopened this ticket.")
   record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or "", "previous_status": previous_status})
