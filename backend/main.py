@@ -330,6 +330,14 @@ def team_member_ids(db: Session, user: User) -> set[str]:
   return set(db.scalars(select(User.id).where(User.lead_id == user.id, User.active.is_(True), User.archived.is_(False))))
 
 
+def treatment_sla_hours(db: Session) -> int:
+  setting = db.get(AppSetting, "slaSettings")
+  try:
+    return min(720, max(1, int((setting.value if setting else {}).get("treatmentHours", 24))))
+  except (TypeError, ValueError):
+    return 24
+
+
 def ticket_dict(ticket: Ticket) -> dict:
   reopen_anchor = ticket.closed_at if ticket.status == "Closed" else ticket.resolved_at if ticket.status == "Resolved" else None
   reopen_until = reopen_anchor + timedelta(hours=24) if reopen_anchor else None
@@ -346,6 +354,7 @@ def ticket_dict(ticket: Ticket) -> dict:
     "reopenUntil": reopen_until.isoformat() if reopen_until else None, "version": ticket.version,
     "slaPaused": ticket.timer_paused_at is not None,
     "slaPausedAt": ticket.timer_paused_at.isoformat() if ticket.timer_paused_at else None,
+    "slaPausedRemainingMs": max(0, int((ticket.due_at - ticket.timer_paused_at).total_seconds() * 1000)) if ticket.timer_paused_at else 0,
     "totalPausedMs": ticket.paused_seconds * 1000,
   }
 
@@ -483,6 +492,7 @@ def bootstrap(user: User = Depends(get_active_user), db: Session = Depends(get_d
     "notificationSettings": settings_rows.get("notificationSettings", {}),
     "timeSettings": settings_rows.get("timeSettings", {}),
     "assetCounterConfig": settings_rows.get("assetCounterConfig", {}).get("values", []),
+    "slaSettings": settings_rows.get("slaSettings", {"treatmentHours": 24}),
     "lookupLists": custom_lookup_lists(db) if user.role in MANAGER_ROLES else [],
     "notifications": [notification_dict(item) for item in notifications],
     "capabilities": {"attachments": settings.attachments_enabled},
@@ -521,6 +531,7 @@ def incremental_sync(since: datetime, user: User = Depends(get_active_user), db:
       "notificationSettings": rows.get("notificationSettings", {}),
       "timeSettings": rows.get("timeSettings", {}),
       "assetCounterConfig": rows.get("assetCounterConfig", {}).get("values", []),
+      "slaSettings": rows.get("slaSettings", {"treatmentHours": 24}),
       "lookupLists": custom_lookup_lists(db),
     }
   notifications = list(db.scalars(select(Notification).where(
@@ -571,7 +582,7 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
   ticket = Ticket(
     id=new_id("TK"), display_number=(db.scalar(select(func.max(Ticket.display_number))) or 0) + 1,
     requester_id=user.id, assigned_to_id=assignee.id if assignee else None,
-    status="Waiting", due_at=now + timedelta(hours=24),
+    status="Waiting", due_at=now + timedelta(hours=treatment_sla_hours(db)),
     **normalized,
   )
   db.add(ticket)
@@ -823,10 +834,29 @@ def reopen_ticket(ticket_id: str, payload: TicketAction, request: Request, actor
   ticket.resolved_at = None
   ticket.closed_at = None
   ticket.treated_at = None
-  ticket.due_at = utcnow() + timedelta(hours=24)
+  ticket.due_at = utcnow() + timedelta(hours=treatment_sla_hours(db))
   db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action=f"Ticket reopened by requester from {previous_status}", details={"reason": payload.reason or ""}))
   notify_ticket_participants(db, ticket, actor, f"Ticket reopened: {ticket.title}", payload.reason or "The requester reopened this ticket.")
   record_audit(db, request, actor, "ticket.reopened", "ticket", ticket.id, after={"reason": payload.reason or "", "previous_status": previous_status})
+  db.commit()
+  db.refresh(ticket)
+  return ticket_dict(ticket)
+
+
+@app.post("/api/tickets/{ticket_id}/confirm-resolution", dependencies=[Depends(require_csrf)])
+def confirm_ticket_resolution(ticket_id: str, payload: TicketAction, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket or ticket.requester_id != actor.id:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  if ticket.version != payload.version:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ticket was updated by another user")
+  if ticket.status != "Resolved":
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only resolved tickets can be confirmed")
+  before = ticket_dict(ticket)
+  ticket.status = "Closed"
+  ticket.closed_at = utcnow()
+  db.add(TicketHistory(ticket_id=ticket.id, actor_id=actor.id, action="Resolution confirmed and ticket closed", details={}))
+  record_audit(db, request, actor, "ticket.resolution_confirmed", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
   db.commit()
   db.refresh(ticket)
   return ticket_dict(ticket)
@@ -1375,7 +1405,7 @@ def get_setting(key: str, user: User = Depends(get_active_user), db: Session = D
 @app.put("/api/settings/{key}", dependencies=[Depends(require_csrf)])
 def update_setting(key: str, payload: SettingUpdate, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
   require_roles(actor, "super_admin", "admin")
-  if key not in {"notificationSettings", "timeSettings", "assetCounterConfig"}:
+  if key not in {"notificationSettings", "timeSettings", "assetCounterConfig", "slaSettings"}:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown setting")
   item = db.get(AppSetting, key)
   before = item.value if item else None

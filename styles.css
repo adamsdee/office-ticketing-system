@@ -41,6 +41,8 @@ body {
   color: var(--ink);
   background: #f3f0fb;
   font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 button,
@@ -48,6 +50,13 @@ input,
 select,
 textarea {
   font: inherit;
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--ink);
 }
 
 button {
@@ -264,6 +273,54 @@ button {
 
 .logout-button:hover {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.monthly-report-card {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding: 16px 12px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #4f3fb7, #2f216a);
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 14px 28px rgba(8, 5, 30, 0.28);
+}
+
+.monthly-report-card strong,
+.monthly-report-card small {
+  color: #fff;
+}
+
+.monthly-report-icon {
+  display: grid;
+  width: 52px;
+  height: 42px;
+  place-items: center;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 24px;
+}
+
+.monthly-report-button {
+  width: 100%;
+  min-height: 34px;
+  border: 0;
+  border-radius: 18px;
+  background: #19c9bb;
+  color: #10223c;
+  font-weight: 750;
+}
+
+.monthly-report-card + .logout-button {
+  margin-top: 0;
+}
+
+.report-option-list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
 }
 
 .role-switcher {
@@ -1809,10 +1866,23 @@ h2 {
 .activity-log-searchbar {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto auto;
+  grid-template-columns: minmax(180px, 1fr) auto auto minmax(150px, auto);
   gap: 8px;
   align-items: center;
   margin-top: 14px;
+}
+
+.activity-sort-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.activity-sort-control select {
+  min-height: 38px;
+  padding: 0 8px;
 }
 
 .activity-log-searchbar > input {

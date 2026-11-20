@@ -16,6 +16,7 @@ ALLOWED_TYPES = {
   ".txt": "text/plain",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".csv": "text/csv",
 }
 
 
@@ -34,7 +35,7 @@ def validate_attachment(filename: str, content: bytes) -> tuple[str, str]:
     valid = content.startswith(b"\x89PNG\r\n\x1a\n")
   elif extension in {".jpg", ".jpeg"}:
     valid = content.startswith(b"\xff\xd8\xff") and content.endswith(b"\xff\xd9")
-  elif extension == ".txt":
+  elif extension in {".txt", ".csv"}:
     try:
       content.decode("utf-8")
       valid = b"\x00" not in content

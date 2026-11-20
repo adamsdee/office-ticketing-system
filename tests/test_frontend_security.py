@@ -202,7 +202,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn(">Add Internal Note</button>", self.javascript)
     self.assertIn("openTicketCommentComposer(ticket.id, false)", self.javascript)
     self.assertIn("openTicketCommentComposer(ticket.id, true)", self.javascript)
-    self.assertIn("addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body)", self.javascript)
+    self.assertIn("addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body, file)", self.javascript)
     self.assertIn("JSON.stringify({ body, internal })", self.javascript)
     self.assertNotIn("JSON.stringify({ body, internal: canWorkTickets() })", self.javascript)
     self.assertIn("comment.authorName || personName(comment.authorId)", self.javascript)
@@ -368,6 +368,21 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('class="internal-note-tag">Internal Note</span>', self.javascript)
     self.assertIn('internal-ticket-comment', self.javascript)
     self.assertIn('.internal-note-tag', self.css)
+
+  def test_sla_logs_attachments_confirmation_and_reports_are_wired(self):
+    backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
+    attachments = (Path(__file__).resolve().parent.parent / "backend" / "attachments.py").read_text(encoding="utf-8")
+    for element_id in ("slaTreatmentHours", "activitySortOrder", "ticketCreateAttachment", "monthlyReportCard", "monthlyReportDialog"):
+      self.assertIn(f'id="{element_id}"', self.html)
+    self.assertIn('backend: "Activity Log"', self.javascript)
+    self.assertIn('sortOrder: "desc"', self.javascript)
+    self.assertIn("function shortLogId(logId)", self.javascript)
+    self.assertIn("function downloadMonthlyReport()", self.javascript)
+    self.assertIn("data-confirm-resolution", self.javascript)
+    self.assertIn('"slaPausedRemainingMs"', backend)
+    self.assertIn('"slaSettings"', backend)
+    self.assertIn('confirm-resolution', backend)
+    self.assertIn('".csv": "text/csv"', attachments)
 
   def test_ticket_labels_names_and_notification_sound_are_user_friendly(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")

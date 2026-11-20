@@ -48,7 +48,7 @@ const roles = {
 
 const viewLabels = {
   dashboard: "Dashboard",
-  backend: "Backend",
+  backend: "Activity Log",
   tickets: "Tickets",
   assets: "Assets",
   users: "People",
@@ -78,10 +78,12 @@ const defaultState = {
     user: "all",
     dateFrom: "",
     dateTo: "",
+    sortOrder: "desc",
   },
   activeHistoryTicketId: null,
   notifications: [],
   assetCounterConfig: ["Laptop", "Mobile Phone", "POS"],
+  slaSettings: { treatmentHours: 24 },
   notificationSettings: {
     emailEnabled: false,
     smtpHost: "",
@@ -404,6 +406,7 @@ function normalizeState(savedState, includePrototypeData = true) {
     notificationSettings: { ...base.notificationSettings, ...(savedState.notificationSettings || {}) },
     timeSettings: { ...base.timeSettings, ...(savedState.timeSettings || {}) },
     activityLogFilters: { ...base.activityLogFilters, ...(savedState.activityLogFilters || {}) },
+    slaSettings: { ...base.slaSettings, ...(savedState.slaSettings || {}) },
     assetCounterConfig: savedState.assetCounterConfig?.length ? savedState.assetCounterConfig : base.assetCounterConfig,
     people,
     tickets,
@@ -488,6 +491,7 @@ function saveState() {
     knowledgeSearch: state.knowledgeSearch,
     ticketFilter: state.ticketFilter,
     activityLogFilters: state.activityLogFilters,
+    slaSettings: state.slaSettings,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(localOnlyState));
 }
@@ -703,6 +707,7 @@ function applyIncrementalSync(payload) {
     notificationSettings: settingsUpdate.notificationSettings || state.notificationSettings,
     timeSettings: settingsUpdate.timeSettings || state.timeSettings,
     assetCounterConfig: settingsUpdate.assetCounterConfig || state.assetCounterConfig,
+    slaSettings: settingsUpdate.slaSettings || state.slaSettings,
   }, false);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   applyingRemoteState = false;
@@ -737,6 +742,7 @@ function applyBootstrap(payload) {
       notificationSettings: payload.notificationSettings,
       timeSettings: payload.timeSettings,
       assetCounterConfig: payload.assetCounterConfig,
+      slaSettings: payload.slaSettings,
     }, false),
     ...localUiState,
   };
@@ -762,6 +768,8 @@ function bindEvents() {
   });
   byId("forgotPassword").addEventListener("click", requestPasswordReset);
   byId("logoutButton").addEventListener("click", logout);
+  byId("openMonthlyReport").addEventListener("click", () => byId("monthlyReportDialog").showModal());
+  byId("downloadMonthlyReport").addEventListener("click", downloadMonthlyReport);
   byId("brandHomeButton").addEventListener("click", () => {
     closeMobileMenu();
     closeNotifications();
@@ -886,6 +894,11 @@ function bindEvents() {
   });
   byId("activityFilterDropdown").addEventListener("click", (event) => event.stopPropagation());
   byId("activitySearchButton").addEventListener("click", applyActivitySearch);
+  byId("activitySortOrder").addEventListener("change", () => {
+    state.activityLogFilters.sortOrder = byId("activitySortOrder").value;
+    saveState();
+    renderBackend();
+  });
   byId("activitySearch").addEventListener("input", () => {
     state.activityLogFilters.search = byId("activitySearch").value.trim();
   });
@@ -907,6 +920,7 @@ function bindEvents() {
   byId("testEmailSetup").addEventListener("click", testEmailSetup);
   byId("saveTimeSettings").addEventListener("click", saveTimeSettings);
   byId("resetTimeSettings").addEventListener("click", resetTimeSettings);
+  byId("saveSlaSettings").addEventListener("click", saveSlaSettings);
   byId("manualTimeEnabled").addEventListener("change", () => {
     byId("manualDateTime").disabled = !canManage() || !byId("manualTimeEnabled").checked;
   });
@@ -1735,18 +1749,18 @@ function renderTicketDetail() {
     ? `<div class="detail-actions">
         ${allowedStatuses.map((status) => `<button class="secondary-action" type="button" data-status="${escapeAttribute(status)}" data-tooltip="Set this ticket status to ${escapeAttribute(status)}.">${escapeHtml(status)}</button>`).join("")}
         ${canAssignTicketToSelf(ticket) ? `<button class="quiet-action" type="button" data-assign data-tooltip="Assign this ticket to yourself.">Assign to me</button>` : ""}
-        ${canPauseTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-pause-timer data-tooltip="Pause the 24-hour SLA timer with a required reason.">Pause Timer</button>` : ""}
+        ${canPauseTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-pause-timer data-tooltip="Pause the SLA timer with a required reason.">Pause Timer</button>` : ""}
         ${canResumeTicketTimer(ticket) ? `<button class="quiet-action" type="button" data-resume-timer data-tooltip="Resume the paused SLA timer.">Resume Timer</button>` : ""}
       </div>`
     : "";
-  const requesterControls = canReopenTicket(ticket)
-    ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}" data-tooltip="Reopen this ticket within 24 hours of closure.">Reopen Ticket</button></div>`
-    : "";
+  const requesterControls = canConfirmResolution(ticket)
+    ? `<div class="detail-actions"><button class="primary-action" type="button" data-confirm-resolution="${escapeAttribute(ticket.id)}">Confirm Resolution &amp; Close</button>${canReopenTicket(ticket) ? `<button class="secondary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}">Reopen Ticket</button>` : ""}</div>`
+    : canReopenTicket(ticket) ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}">Reopen Ticket</button></div>` : "";
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
     : "";
   const attachmentUpload = attachmentsEnabled && canCommentOnTicket(ticket)
-    ? `<input class="is-hidden" type="file" data-attachment-file accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.xlsx" />
+    ? `<input class="is-hidden" type="file" data-attachment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" />
        <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
     : "";
   byId("ticketDetail").innerHTML = `<div class="detail-stack">
@@ -1762,7 +1776,7 @@ function renderTicketDetail() {
         ${ticketMetaItem("Category / Channel", `${ticket.category} / ${ticket.channel}`)}
         ${ticketMetaItem("Impact / Urgency", `${ticket.impact} / ${ticket.urgency}`)}
         ${ticketMetaItem("Created", formatDisplayDateTime(ticket.createdAt))}
-        ${ticketMetaItem("24-hour deadline", formatDisplayDateTime(ticket.dueAt))}
+        ${ticketMetaItem("SLA deadline", formatDisplayDateTime(ticket.dueAt))}
         ${ticketMetaItem("SLA", `${slaStatusText(ticket)}${ticket.slaPauseReason ? ` — ${ticket.slaPauseReason}` : ""}`)}
         ${ticket.resolvedAt ? ticketMetaItem("Resolved", formatDisplayDateTime(ticket.resolvedAt)) : ""}
         ${ticket.reopenUntil ? ticketMetaItem("Reopen until", formatDisplayDateTime(ticket.reopenUntil)) : ""}
@@ -1802,10 +1816,14 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-pause-timer]")?.addEventListener("click", () => pauseTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
+  byId("ticketDetail").querySelector("[data-confirm-resolution]")?.addEventListener("click", () => confirmTicketResolution(ticket.id));
   byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, false));
   byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, true));
   byId("ticketDetail").querySelector("[data-ticket-comment-body]")?.addEventListener("input", (event) => { ticketCommentDraft.body = event.target.value; });
-  byId("ticketDetail").querySelector("[data-send-ticket-comment]")?.addEventListener("click", () => addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body));
+  byId("ticketDetail").querySelector("[data-send-ticket-comment]")?.addEventListener("click", () => {
+    const file = byId("ticketDetail").querySelector("[data-comment-file]")?.files?.[0] || null;
+    addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body, file);
+  });
   byId("ticketDetail").querySelector("[data-cancel-ticket-comment]")?.addEventListener("click", () => {
     resetTicketCommentDraft();
     renderTicketDetail();
@@ -1962,6 +1980,7 @@ function ticketCommentControls(ticket) {
   return `${buttons}<div class="ticket-comment-composer">
     <div><strong>${internal ? "Internal Note" : "Reply to Requester"}</strong><p class="meta">${internal ? "Visible only to support staff." : "This reply will be visible to the requester."}</p></div>
     <label>${internal ? "Note" : "Reply"}<textarea data-ticket-comment-body maxlength="10000" placeholder="${internal ? "Write a private internal note" : "Write your reply"}">${escapeHtml(ticketCommentDraft.body)}</textarea></label>
+    ${attachmentsEnabled ? '<label>Attachment (optional)<input type="file" data-comment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>' : ""}
     <div class="dialog-actions"><button class="quiet-action" type="button" data-cancel-ticket-comment>Cancel</button><button class="primary-action" type="button" data-send-ticket-comment>${internal ? "Add Note" : "Send Reply"}</button></div>
   </div>`;
 }
@@ -1976,7 +1995,7 @@ function resetTicketCommentDraft() {
   ticketCommentDraft = { ticketId: null, internal: false, body: "" };
 }
 
-async function addComment(ticketId, internal = false, draftBody = "") {
+async function addComment(ticketId, internal = false, draftBody = "", file = null) {
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!canCommentOnTicket(ticket)) return notify("You cannot comment on this ticket.");
   if (internal && !canWorkTickets()) return notify("Internal notes require support access.");
@@ -1986,6 +2005,7 @@ async function addComment(ticketId, internal = false, draftBody = "") {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/comments`, {
       method: "POST", body: JSON.stringify({ body, internal }),
     });
+    if (file) await uploadAttachment(ticketId, file, false);
     resetTicketCommentDraft();
     await hydrateFromBackend();
   } catch (error) {
@@ -1993,13 +2013,13 @@ async function addComment(ticketId, internal = false, draftBody = "") {
   }
 }
 
-async function uploadAttachment(ticketId, file) {
+async function uploadAttachment(ticketId, file, refresh = true) {
   if (!file) return;
   const body = new FormData();
   body.append("file", file);
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/attachments`, { method: "POST", body });
-    await hydrateFromBackend();
+    if (refresh) await hydrateFromBackend();
     notify("Attachment uploaded.");
   } catch (error) {
     notify(error.message);
@@ -2203,6 +2223,22 @@ function canReopenTicket(ticket) {
   const anchor = ticket.status === "Closed" ? ticket.closedAt : ticket.resolvedAt;
   if (!anchor) return false;
   return dateFromText(ticket.reopenUntil || addHours(anchor, REOPEN_HOURS)) > appNow();
+}
+
+function canConfirmResolution(ticket) {
+  return Boolean(ticket && ticket.status === "Resolved" && ticket.requesterId === currentUser()?.id);
+}
+
+async function confirmTicketResolution(ticketId) {
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!canConfirmResolution(ticket)) return notify("Only the requester can confirm this resolution.");
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/confirm-resolution`, {
+      method: "POST", body: JSON.stringify({ version: ticket.version }),
+    });
+    await hydrateFromBackend();
+    notify("Resolution confirmed. The ticket is closed.");
+  } catch (error) { notify(error.message); }
 }
 
 async function reopenTicket(ticketId) {
@@ -3338,6 +3374,7 @@ function renderSettings() {
     .join("");
   renderEmailSettings();
   renderTimeSettings();
+  renderSlaSettings();
 }
 
 function renderEmailSettings() {
@@ -3435,6 +3472,25 @@ async function resetTimeSettings() {
   } catch (error) { notify(error.message); }
 }
 
+function renderSlaSettings() {
+  const hours = Number(state.slaSettings?.treatmentHours || 24);
+  byId("slaTreatmentHours").value = hours;
+  byId("slaTreatmentHours").disabled = !canManage();
+  byId("saveSlaSettings").hidden = !canManage();
+  byId("slaSettingsStatus").textContent = `New tickets receive ${hours} hour${hours === 1 ? "" : "s"} before becoming late.`;
+}
+
+async function saveSlaSettings() {
+  if (!canManage()) return notify("Only Super Admin and Admin can update SLA time.");
+  const treatmentHours = Number(byId("slaTreatmentHours").value);
+  if (!Number.isInteger(treatmentHours) || treatmentHours < 1 || treatmentHours > 720) return notify("SLA time must be between 1 and 720 hours.");
+  try {
+    await apiRequest("/api/settings/slaSettings", { method: "PUT", body: JSON.stringify({ value: { treatmentHours } }) });
+    await hydrateFromBackend();
+    notify("Ticket SLA time saved.");
+  } catch (error) { notify(error.message); }
+}
+
 function playNotificationSound() {
   const soundToggle = byId("soundEnabled");
   const soundEnabled = soundToggle ? soundToggle.checked : state.notificationSettings?.soundEnabled;
@@ -3468,7 +3524,12 @@ function renderBackend() {
   const visibleLogs = visibleActivityLogs();
   renderActivityLogFilters(visibleLogs);
   const logs = filteredActivityLogs(visibleLogs);
-  const orderedLogs = logs.slice().reverse();
+  const sortOrder = state.activityLogFilters.sortOrder || "desc";
+  byId("activitySortOrder").value = sortOrder;
+  const orderedLogs = logs.slice().sort((a, b) => {
+    const difference = dateFromText(b.at).getTime() - dateFromText(a.at).getTime();
+    return sortOrder === "asc" ? -difference : difference;
+  });
   if (activityDetailOpen && !orderedLogs.some((log) => log.id === state.activeActivityLogId)) closeActivityDetailLayer(false);
   const metrics = [
     ["Total Users", currentRole() === "admin" ? state.people.filter((person) => person.role !== "super_admin").length : state.people.length, "var(--primary)"],
@@ -3488,7 +3549,7 @@ function renderBackend() {
     ["History Control", currentRole() === "super_admin" ? "Can edit and download ticket history" : "Can download ticket history only"],
     ["Asset Register", "Super Admin and Admin can add, edit, bulk upload, download, and audit assets"],
     ["Queue Assignment", "New tickets route to the active Admin with the lowest active workload; category remains for reporting and filtering"],
-    ["Late Rule", "Any untreated ticket after 24 hours is flagged late"],
+    ["Late Rule", `Any untreated ticket after ${Number(state.slaSettings?.treatmentHours || 24)} hours is flagged late`],
   ]
     .map(([title, value]) => `<article class="article-card"><strong>${title}</strong><p class="meta">${value}</p></article>`)
     .join("");
@@ -3555,7 +3616,7 @@ function uniqueValues(values) {
 }
 
 function renderActivityLogItem(log, selected = false) {
-  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${escapeAttribute(log.id)}" data-tooltip="Show the full activity log details."><strong>${escapeHtml(formatActionName(log.action))}</strong><span>${escapeHtml(log.details)}</span><span class="meta">${escapeHtml(formatDisplayDateTime(log.at))} | ${escapeHtml(personName(log.actorId))}</span></button>`;
+  return `<button class="activity-log-item ${selected ? "selected-log" : ""}" type="button" data-log-id="${escapeAttribute(log.id)}" data-tooltip="Show the full activity log details."><strong>${escapeHtml(personName(log.actorId, "System"))}</strong><span>${escapeHtml(formatActionName(log.action))}</span><span class="meta">${escapeHtml(formatDisplayDateTime(log.at))}</span></button>`;
 }
 
 function selectActivityLog(logId) {
@@ -3588,18 +3649,23 @@ function renderActivityLogDetail(log) {
   byId("activityDetailLayer").setAttribute("aria-hidden", "false");
   const actor = personById(log.actorId);
   const rows = [
-    ["Log ID", log.id],
-    ["Action", formatActionName(log.action)],
-    ["Actor", personName(log.actorId)],
+    ["ID", shortLogId(log.id)],
+    ["Activity", formatActionName(log.action)],
+    ["User", personName(log.actorId)],
     ["Role", actor ? roles[actor.role]?.label || titleCase(actor.role) : "Unknown"],
     ["Department", actor?.department || "-"],
     ["Team", actor?.team || "-"],
     ["Date & Time", formatDisplayDateTime(log.at)],
-    ["Full Details", log.details],
+    ["Details", formatActivityDetails(log)],
   ];
   byId("activityLogDetail").innerHTML = rows
     .map(([label, value]) => `<div class="detail-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "-")}</strong></div>`)
     .join("");
+}
+
+function shortLogId(logId) {
+  const value = String(logId || "");
+  return value.length > 12 ? `${value.slice(0, 4)}…${value.slice(-6)}` : value;
 }
 
 function formatActionName(action) {
@@ -3619,6 +3685,7 @@ function formatActionName(action) {
     "ticket.timer_paused": "Paused Ticket Timer",
     "ticket.timer_resumed": "Resumed Ticket Timer",
     "ticket.reopened": "Reopened Ticket",
+    "ticket.resolution_confirmed": "Confirmed Resolution",
     "user.created": "Created User",
     "user.updated": "Updated User",
     "user.password_reset": "Reset User Password",
@@ -3669,6 +3736,8 @@ function openTicketDialog() {
   populateSelect("ticketChannel", state.lookups.channel);
   byId("ticketTitle").value = "";
   byId("ticketDescription").value = "";
+  byId("ticketCreateAttachment").value = "";
+  byId("ticketCreateAttachment").closest("label").hidden = !attachmentsEnabled;
   showDialog("ticketDialog", "ticket-new");
 }
 
@@ -3682,6 +3751,7 @@ async function saveTicket() {
   const title = byId("ticketTitle").value.trim();
   const description = byId("ticketDescription").value.trim();
   if (!title || !description) return notify("Title and description are required.");
+  const attachment = byId("ticketCreateAttachment").files[0];
   try {
     const ticket = await apiRequest("/api/tickets", {
       method: "POST",
@@ -3691,6 +3761,7 @@ async function saveTicket() {
         urgency: byId("ticketUrgency").value, channel: byId("ticketChannel").value,
       }),
     });
+    if (attachment) await uploadAttachment(ticket.id, attachment, false);
     state.activeTicketId = ticket.id;
     clearDialogDraft(byId("ticketDialog"));
     byId("ticketDialog").close();
@@ -3838,6 +3909,30 @@ function downloadActiveHistory() {
   downloadText(`${ticket.id}-history.txt`, ticketHistoryText(ticket));
   logActivity(currentUser().id, "history_downloaded", `Downloaded history for ${ticket.id}`);
   saveState();
+}
+
+function downloadMonthlyReport() {
+  const selected = [...byId("monthlyReportDialog").querySelectorAll("[data-report-section]:checked")].map((input) => input.dataset.reportSection);
+  if (!selected.length) return notify("Select at least one report section.");
+  const now = appNow();
+  const isCurrentMonth = (value) => {
+    const date = dateFromText(value);
+    return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+  };
+  const lines = [];
+  const addSection = (name, headers, rows) => {
+    if (lines.length) lines.push("");
+    lines.push(csvEscape(name), headers.map(csvEscape).join(","), ...rows.map((row) => row.map(csvEscape).join(",")));
+  };
+  if (selected.includes("tickets")) addSection("Tickets", ["Ticket", "Title", "Requester", "Status", "Created"], state.tickets.filter((ticket) => isCurrentMonth(ticket.createdAt)).map((ticket) => [ticketLabel(ticket), ticket.title, personName(ticket.requesterId), ticket.status, formatDisplayDateTime(ticket.createdAt)]));
+  if (selected.includes("users")) addSection("Users", ["Name", "Email", "Role", "Department", "Team"], visiblePeople().map((person) => [fullName(person), person.email, roles[person.role]?.label, person.department, person.team]));
+  if (selected.includes("assets")) addSection("Assets", ["Device", "Model", "Serial", "Status", "User"], state.assets.map((asset) => [asset.device, asset.brandModel, asset.serialNumber, asset.status, asset.currentUser]));
+  if (selected.includes("logs")) addSection("Activity Logs", ["User", "Date and Time", "Activity", "Details"], visibleActivityLogs().filter((log) => isCurrentMonth(log.at)).map((log) => [personName(log.actorId, "System"), formatDisplayDateTime(log.at), formatActionName(log.action), formatActivityDetails(log)]));
+  if (selected.includes("knowledge")) addSection("Knowledge Base", ["Title", "Category", "Visibility", "Status"], state.articles.map(normalizeArticle).map((article) => [article.title, article.category, article.visibility, article.published === false ? "Archived" : "Published"]));
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  downloadText(`buybetter-monthly-report-${month}.csv`, lines.join("\n"));
+  byId("monthlyReportDialog").close();
+  notify("Monthly report downloaded.");
 }
 
 function downloadVisibleLogs() {

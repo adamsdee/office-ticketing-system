@@ -56,6 +56,12 @@
           </div>
 
           <nav id="nav" class="nav"></nav>
+          <section id="monthlyReportCard" class="monthly-report-card" aria-label="Monthly report download">
+            <span class="monthly-report-icon" aria-hidden="true">📁</span>
+            <strong>Monthly Report</strong>
+            <small>Select the records you need.</small>
+            <button id="openMonthlyReport" class="monthly-report-button" type="button">Download</button>
+          </section>
           <button id="logoutButton" class="logout-button" type="button">Sign Out</button>
         </div>
       </aside>
@@ -366,10 +372,23 @@
               </div>
               <p id="timeSettingsStatus" class="meta"></p>
             </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Ticket SLA</h2>
+                <span class="hint">Applied to newly created tickets</span>
+              </div>
+              <div class="form-grid">
+                <label>Treatment time (hours)<input id="slaTreatmentHours" type="number" min="1" max="720" step="1" /></label>
+              </div>
+              <div class="dialog-actions">
+                <button id="saveSlaSettings" class="primary-action" type="button">Save SLA Time</button>
+              </div>
+              <p id="slaSettingsStatus" class="meta"></p>
+            </section>
           </div>
         </section>
 
-        <section id="view-backend" class="view" aria-label="Backend dashboard">
+        <section id="view-backend" class="view" aria-label="Activity Log">
           <div class="page-overview">
             <div id="backendClock" class="dashboard-clock"></div>
             <div class="metric-dropdown">
@@ -380,7 +399,7 @@
           <div class="backend-layout">
             <section class="panel">
               <div class="panel-heading">
-                <h2>Activity Logs</h2>
+                <h2>Logs</h2>
                 <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
               </div>
               <div class="activity-log-searchbar">
@@ -399,6 +418,7 @@
                   </div>
                 </div>
                 <button id="activitySearchButton" class="primary-action" type="button" data-tooltip="Search activity logs.">Search</button>
+                <label class="activity-sort-control">Order<select id="activitySortOrder"><option value="desc">Newest to oldest</option><option value="asc">Oldest to newest</option></select></label>
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
             </section>
@@ -438,12 +458,34 @@
           <label>Urgency<select id="ticketUrgency"></select></label>
           <label>Team<select id="ticketTeam"></select></label>
           <label>Channel<select id="ticketChannel"></select></label>
+          <label class="wide">Attachment (optional)<input id="ticketCreateAttachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>
         </div>
         <div class="dialog-actions">
           <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
-          <button id="saveTicket" class="primary-action" value="default" type="button" data-tooltip="Save this request and start the 24-hour treatment timer.">Submit Ticket</button>
+          <button id="saveTicket" class="primary-action" value="default" type="button" data-tooltip="Save this request and start its SLA timer.">Submit Ticket</button>
         </div>
       </form>
+  </dialog>
+
+  <dialog id="monthlyReportDialog" aria-labelledby="monthlyReportTitle">
+    <form method="dialog" class="dialog-card small-dialog">
+      <div class="dialog-heading">
+        <h2 id="monthlyReportTitle">Download Monthly Report</h2>
+        <button class="icon-button" value="cancel" aria-label="Close" type="submit" formnovalidate>x</button>
+      </div>
+      <p class="meta">Choose the information to include for the current month.</p>
+      <div class="report-option-list">
+        <label class="inline-check"><input type="checkbox" data-report-section="tickets" checked />Tickets</label>
+        <label class="inline-check"><input type="checkbox" data-report-section="users" />Users</label>
+        <label class="inline-check"><input type="checkbox" data-report-section="assets" />Assets</label>
+        <label class="inline-check"><input type="checkbox" data-report-section="logs" checked />Activity logs</label>
+        <label class="inline-check"><input type="checkbox" data-report-section="knowledge" />Knowledge base</label>
+      </div>
+      <div class="dialog-actions">
+        <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button id="downloadMonthlyReport" class="primary-action" type="button">Download Selected</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="articleDialog" aria-labelledby="articleDialogTitle">
