@@ -1268,7 +1268,7 @@ function renderClock() {
   byId("assetClock").innerHTML = markup;
   byId("backendClock").innerHTML = markup;
   if (byId("dashboardWelcomeDate")) {
-    byId("dashboardWelcomeDate").innerHTML = `<span class="welcome-date-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 3v4M16 3v4M4 9h16" /></svg></span><span><strong>${escapeHtml(time)}</strong> &nbsp; ${escapeHtml(date)}</span>`;
+    byId("dashboardWelcomeDate").innerHTML = `<span class="welcome-date-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" /></svg></span><span><strong>${escapeHtml(time)}</strong><b class="welcome-date-separator" aria-hidden="true">|</b>${escapeHtml(date)}</span>`;
   }
 }
 
@@ -1492,16 +1492,16 @@ function renderManagerDashboard(tickets, values) {
 
   const timing = dashboardTimingValues(tickets);
   const timingRows = [
-    ["average", "Average time spent", timing.average, "Average resolution time"],
-    ["quickest", "Quickest ticket", timing.quickest, "Shortest resolution time"],
-    ["latest", "Latest ticket", timing.latest, "Most recently treated ticket"],
-    ["paused", "Timers paused", String(timing.pausedCount), "Tickets paused now or previously"],
-    ["longest", "Longest timer pause", timing.longestPause, "Longest accumulated pause"],
+    ["average", "Average Resolution Time", timing.average],
+    ["quickest", "Shortest Resolution Time", timing.quickest],
+    ["latest", "Latest Resolution Time", timing.latest],
+    ["paused", "Timers Paused", String(timing.pausedCount)],
+    ["longest", "Longest Timer Pause", timing.longestPause],
   ];
-  byId("managerTimingMetrics").innerHTML = timingRows.map(([icon, label, value, hint]) => `
+  byId("managerTimingMetrics").innerHTML = timingRows.map(([icon, label, value]) => `
     <article class="timing-metric-item">
       <span class="timing-icon timing-${icon}" aria-hidden="true">${dashboardMetricIcon(icon)}</span>
-      <span><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><em>${escapeHtml(hint)}</em></span>
+      <span><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></span>
     </article>`).join("");
 
   const requesterCounts = new Map();
@@ -1599,7 +1599,7 @@ function renderDashboardActivityItem(log) {
   const actor = personById(log.actorId);
   return `<article class="dashboard-activity-item">
     <span class="activity-avatar">${escapeHtml(actor ? personInitials(actor) : "?")}</span>
-    <span class="activity-copy"><strong>${escapeHtml(personName(log.actorId, "System"))}</strong><span>${escapeHtml(formatActionName(log.action))}</span><small>${escapeHtml(log.details)}</small></span>
+    <span class="activity-copy"><strong>${escapeHtml(personName(log.actorId, "System"))}</strong><span>${escapeHtml(formatActionName(log.action))}</span><small>${escapeHtml(formatActivityDetails(log))}</small></span>
     <time datetime="${escapeAttribute(log.at)}">${escapeHtml(formatDisplayDateTime(log.at))}</time>
   </article>`;
 }
@@ -3603,7 +3603,58 @@ function renderActivityLogDetail(log) {
 }
 
 function formatActionName(action) {
-  return String(action || "").replaceAll("_", " ").toUpperCase();
+  const actionKey = String(action || "").trim().toLowerCase();
+  const names = {
+    "auth.login": "Login",
+    "auth.logout": "Logout",
+    "auth.password_changed": "Changed Password",
+    "auth.password_reset_requested": "Requested Password Reset",
+    "auth.password_reset_completed": "Completed Password Reset",
+    "ticket.created": "Created Ticket",
+    "ticket.updated": "Updated Ticket",
+    "ticket.assigned": "Assigned Ticket",
+    "ticket.opened": "Opened Ticket",
+    "ticket.comment_created": "Added Ticket Comment",
+    "ticket.attachment_created": "Added Ticket Attachment",
+    "ticket.timer_paused": "Paused Ticket Timer",
+    "ticket.timer_resumed": "Resumed Ticket Timer",
+    "ticket.reopened": "Reopened Ticket",
+    "user.created": "Created User",
+    "user.updated": "Updated User",
+    "user.password_reset": "Reset User Password",
+    "user.bulk_updated": "Updated Users",
+    "user.bulk_created": "Created Users",
+    "asset.created": "Created Asset",
+    "asset.updated": "Updated Asset",
+    "asset.archived": "Archived Asset",
+    "asset.deleted": "Deleted Asset",
+    "asset.bulk_updated": "Updated Assets",
+    "asset.bulk_created": "Created Assets",
+    "article.created": "Created Knowledge Article",
+    "article.updated": "Updated Knowledge Article",
+    "article.deleted": "Deleted Knowledge Article",
+    "lookup.created": "Created Option",
+    "lookup.restored": "Restored Option",
+    "lookup.renamed": "Renamed Option",
+    "lookup.deleted": "Deleted Option",
+    "lookup_list.created": "Created Settings List",
+    "lookup_list.deleted": "Deleted Settings List",
+    "setting.updated": "Updated Setting",
+  };
+  if (names[actionKey]) return names[actionKey];
+  return actionKey
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatActivityDetails(log) {
+  const actionKey = String(log?.action || "").toLowerCase();
+  if (actionKey === "auth.login") return "Signed in to the system";
+  if (actionKey === "auth.logout") return "Signed out of the system";
+  if (actionKey === "auth.password_changed") return "Changed account password";
+  const details = String(log?.details || "").replaceAll("_", " ").trim();
+  if (!details) return formatActionName(log?.action);
+  return details.charAt(0).toUpperCase() + details.slice(1);
 }
 
 function openTicketDialog() {

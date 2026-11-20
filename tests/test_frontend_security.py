@@ -109,6 +109,19 @@ class FrontendSecurityTests(unittest.TestCase):
       self.assertIn(source, self.javascript)
     self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive)', self.javascript)
 
+  def test_manager_dashboard_uses_compact_labels_and_plain_english_activity(self):
+    for removed_text in (
+      "Service desk overview", "Ticket status", "Performance", "Top requesters",
+      "Assigned work", "Latest updates", "My Work Queue",
+    ):
+      self.assertNotIn(removed_text, self.html)
+    self.assertIn("<h2>Tickets</h2>", self.html)
+    self.assertIn('class="welcome-date-separator"', self.javascript)
+    self.assertIn('"auth.login": "Login"', self.javascript)
+    self.assertIn('"auth.password_changed": "Changed Password"', self.javascript)
+    self.assertIn('"ticket.assigned": "Assigned Ticket"', self.javascript)
+    self.assertIn("function formatActivityDetails(log)", self.javascript)
+
   def test_account_and_page_headers_omit_redundant_role_labels(self):
     self.assertNotIn("Signed in as", self.html)
     self.assertNotIn('id="eyebrow"', self.html)

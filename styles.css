@@ -990,6 +990,29 @@ h2 {
   font-size: 14px;
 }
 
+.manager-welcome-date > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.welcome-date-separator {
+  color: var(--line-strong, #aaa4c7);
+  font-weight: 500;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 .welcome-date-icon,
 .manager-welcome-mark,
 .dashboard-section-icon,
@@ -1275,15 +1298,13 @@ h2 {
   gap: 2px 8px;
 }
 
-.timing-metric-item small,
-.timing-metric-item em {
+.timing-metric-item small {
   color: var(--muted);
-  font-size: 11px;
-  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .timing-metric-item strong {
-  grid-row: 1 / span 2;
   grid-column: 2;
   font-size: 17px;
 }
@@ -1388,7 +1409,7 @@ h2 {
 .asset-summary-list {
   display: grid;
   gap: 7px;
-  margin-top: 14px;
+  margin-top: 0;
 }
 
 .asset-summary-row {

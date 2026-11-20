@@ -627,7 +627,8 @@ def update_ticket(ticket_id: str, payload: TicketUpdate, request: Request, user:
       "; ".join(update_descriptions) or "Ticket details were updated.",
       extra_user_ids={previous_assignee_id} if previous_assignee_id else None,
     )
-    record_audit(db, request, user, "ticket.updated", "ticket", ticket.id, before=before, after=ticket_dict(ticket))
+    audit_action = "ticket.assigned" if previous_assignee_id != ticket.assigned_to_id else "ticket.updated"
+    record_audit(db, request, user, audit_action, "ticket", ticket.id, before=before, after=ticket_dict(ticket))
     db.commit()
   except StaleDataError as exc:
     db.rollback()
