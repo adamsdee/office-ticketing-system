@@ -437,13 +437,43 @@ label textarea {
   min-width: 0;
 }
 
+.settings-main-stack,
+.backend-side-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+}
+
 .settings-side-stack .form-grid,
 .settings-side-stack .notification-options {
   grid-template-columns: 1fr;
 }
 
 .settings-role-panel {
-  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.settings-role-panel .role-matrix {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.settings-role-panel .role-row {
+  min-width: 0;
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.settings-role-panel .role-row ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding-left: 16px;
+}
+
+.settings-role-panel .role-row .status-pill {
+  margin-top: auto;
 }
 
 .settings-sla-section {
@@ -1067,7 +1097,7 @@ h2 {
 .backend-layout {
   align-items: start;
   grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr);
-  height: calc(100dvh - 126px);
+  height: calc(100dvh - 190px);
   min-height: 0;
 }
 
@@ -1092,6 +1122,30 @@ h2 {
 .operations-summary-panel {
   height: fit-content;
   overflow: visible;
+}
+
+.operations-totals {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.operations-totals article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.operations-totals strong {
+  color: var(--ink);
+  font-size: 18px;
 }
 
 .dashboard-clock {
@@ -1542,6 +1596,33 @@ h2 {
 .leaderboard-total strong {
   color: var(--primary-dark);
   font-size: 17px;
+}
+
+.assigned-asset-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+}
+
+.assigned-asset-row > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.assigned-asset-row strong,
+.assigned-asset-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assigned-asset-row small {
+  color: var(--muted);
 }
 
 .manager-dashboard-view .dashboard-layout {
@@ -3058,6 +3139,10 @@ dialog::backdrop {
     max-height: none;
   }
 
+  .settings-role-panel .role-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .backend-layout > .panel:nth-child(2) {
     position: static;
   }
@@ -3531,6 +3616,10 @@ dialog::backdrop {
 
   .report-date-grid,
   .sla-time-inputs {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-role-panel .role-matrix {
     grid-template-columns: 1fr;
   }
 

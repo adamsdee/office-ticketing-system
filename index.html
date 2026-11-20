@@ -117,7 +117,7 @@
                   <div id="ticketGauge" class="ticket-gauge" role="img" aria-label="New and treated ticket comparison">
                     <div class="ticket-gauge-center"><strong id="ticketGaugePercent">0%</strong><span>Treated</span></div>
                   </div>
-                  <div class="gauge-labels"><span><i class="legend-dot new-dot"></i><strong id="gaugeNewCount">0</strong> New</span><span><i class="legend-dot treated-dot"></i><strong id="gaugeTreatedCount">0</strong> Treated</span></div>
+                  <div class="gauge-labels"><span><i class="legend-dot new-dot"></i><strong id="gaugeNewCount">0</strong> <b id="gaugePrimaryLabel">New</b></span><span><i class="legend-dot treated-dot"></i><strong id="gaugeTreatedCount">0</strong> Treated</span></div>
                 </div>
                 <div id="managerTicketLegend" class="manager-ticket-legend"></div>
               </section>
@@ -315,6 +315,7 @@
 
         <section id="view-settings" class="view" aria-label="Settings">
           <div class="settings-dashboard-layout">
+            <div class="settings-main-stack">
             <section class="panel settings-ticket-panel">
               <div class="panel-heading">
                 <h2>Ticket Customization</h2>
@@ -322,6 +323,14 @@
               </div>
               <div id="lookupList" class="lookup-list"></div>
             </section>
+            <section class="panel settings-role-panel">
+              <div class="panel-heading">
+                <h2>Role Access</h2>
+                <span class="hint">Editable by Super Admin/Admin</span>
+              </div>
+              <div id="roleMatrix" class="role-matrix"></div>
+            </section>
+            </div>
             <div class="settings-side-stack">
             <section class="panel settings-email-panel">
               <div class="panel-heading">
@@ -382,13 +391,6 @@
               </div>
             </section>
             </div>
-            <section class="panel settings-role-panel">
-              <div class="panel-heading">
-                <h2>Role Access</h2>
-                <span class="hint">Editable by Super Admin/Admin</span>
-              </div>
-              <div id="roleMatrix" class="role-matrix"></div>
-            </section>
           </div>
         </section>
 
@@ -423,12 +425,18 @@
               <div id="activityLogList" class="activity-log-list"></div>
               <nav id="activityLogPagination" class="activity-log-pagination" aria-label="Activity log pages"></nav>
             </section>
+            <div class="backend-side-stack">
             <section class="panel operations-summary-panel">
               <div class="panel-heading">
                 <h2>Operations Summary</h2>
               </div>
               <div id="operationsSummary" class="article-list operations-summary-list"></div>
             </section>
+            <section class="panel operations-totals-panel" aria-labelledby="operationsTotalsTitle">
+              <div class="panel-heading"><h2 id="operationsTotalsTitle">System Totals</h2></div>
+              <div id="operationsTotals" class="operations-totals"></div>
+            </section>
+            </div>
           </div>
           <div id="activityDetailLayer" class="ticket-detail-layer activity-detail-layer is-hidden" aria-hidden="true">
             <button class="ticket-detail-backdrop" type="button" data-close-activity-detail aria-label="Close activity details"></button>

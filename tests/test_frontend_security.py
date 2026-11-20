@@ -79,13 +79,16 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('button.hidden = !canReopenTicket(ticket)', self.javascript)
     self.assertIn('"reopenUntil": reopen_until.isoformat() if reopen_until else None', (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8"))
 
-  def test_standard_user_dashboard_replaces_assigned_with_waiting(self):
+  def test_standard_user_dashboard_uses_personal_dashboard_data(self):
     self.assertIn("function dashboardMetricValues(tickets)", self.javascript)
     self.assertIn('waiting: tickets.filter((ticket) => ticket.status === "Waiting").length', self.javascript)
     self.assertIn('const metrics = currentRole() === "user"', self.javascript)
     self.assertIn('["waiting", "Waiting", values.waiting', self.javascript)
     self.assertIn('["open", "Open", values.open', self.javascript)
     self.assertIn('["assigned", "Assigned", values.assigned', self.javascript)
+    self.assertIn('pending: tickets.filter((ticket) => !isTreated(ticket)).length', self.javascript)
+    self.assertIn('ticket.requesterId === user?.id', self.javascript)
+    self.assertIn('byId("usageLeaderboardTitle").textContent = "Assigned Assets"', self.javascript)
 
   def test_manager_dashboard_uses_live_ticket_asset_and_activity_data(self):
     for element_id in (
@@ -107,7 +110,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function globalSearchResults(query)", self.javascript)
     for source in ("scopedTickets()", "visiblePeople()", "state.assets", "state.articles", "visibleActivityLogs()", "lookupOptions"):
       self.assertIn(source, self.javascript)
-    self.assertIn('["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
+    self.assertIn('["dashboard", "backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
 
   def test_manager_dashboard_uses_compact_labels_and_plain_english_activity(self):
     for removed_text in (
@@ -391,10 +394,10 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('class="panel backend-logs-panel"', self.html)
     self.assertIn('class="panel operations-summary-panel"', self.html)
     self.assertIn('grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr)', self.css)
-    self.assertIn('["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
+    self.assertIn('["dashboard", "backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView)', self.javascript)
     self.assertNotIn('byId("backendMetrics").innerHTML', self.javascript)
     self.assertIn('class="activity-log-heading-actions"', self.html)
-    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*height:\s*calc\(100dvh - 126px\)")
+    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*height:\s*calc\(100dvh - 190px\)")
     self.assertRegex(self.css, r"\.workspace\s*\{[^}]*overflow-x:\s*hidden")
     self.assertIn(".workspace > .view", self.css)
 

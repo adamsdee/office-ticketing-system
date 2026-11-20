@@ -1259,10 +1259,12 @@ function renderCurrentView() {
   byId(`view-${state.activeView}`).classList.add("active-view");
   const managerDashboardActive = canManage() && state.activeView === "dashboard";
   byId("pageTitle").textContent = viewLabels[state.activeView];
-  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || ["backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView));
+  byId("pageTitle").classList.toggle("is-hidden", ["dashboard", "backend", "tickets", "assets", "users", "knowledge", "settings"].includes(state.activeView));
   byId("globalSearchWrap").classList.toggle("is-hidden", !managerDashboardActive);
   if (!managerDashboardActive) closeGlobalSearchResults();
   byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
+  byId("monthlyReportCard").hidden = !canManage();
+  byId("monthlyReportCard").classList.toggle("is-hidden", !canManage());
   byId("resetDemo").hidden = !canManage();
   renderClock();
   renderDashboard();
@@ -1409,7 +1411,7 @@ function refreshTimeSensitiveUi() {
     const ticket = state.tickets.find((item) => item.id === button.dataset.reopenTicket);
     button.hidden = !canReopenTicket(ticket);
   });
-  const tickets = visibleTickets();
+  const tickets = state.activeView === "dashboard" ? dashboardTickets() : visibleTickets();
   const metricValues = dashboardMetricValues(tickets);
   document.querySelectorAll("[data-dashboard-metric]").forEach((element) => {
     const value = metricValues[element.dataset.dashboardMetric];
@@ -1428,7 +1430,13 @@ function dashboardMetricValues(tickets) {
     late: tickets.filter(isLate).length,
     assigned: tickets.filter((ticket) => ticket.assignedToId).length,
     treated: tickets.filter(isTreated).length,
+    pending: tickets.filter((ticket) => !isTreated(ticket)).length,
   };
+}
+
+function dashboardTickets() {
+  const user = currentUser();
+  return (canManage() ? scopedTickets() : state.tickets.filter((ticket) => ticket.requesterId === user?.id)).slice().sort(ticketCreatedSort);
 }
 
 function stopClock() {
@@ -1438,7 +1446,8 @@ function stopClock() {
 
 function renderDashboard() {
   const managerMode = canManage();
-  const tickets = managerMode ? [...scopedTickets()].sort(ticketCreatedSort) : visibleTickets();
+  const user = currentUser();
+  const tickets = dashboardTickets();
   const values = dashboardMetricValues(tickets);
   const late = values.late;
   const metrics = currentRole() === "user"
@@ -1457,13 +1466,13 @@ function renderDashboard() {
   byId("metricGrid").innerHTML = metrics
     .map(([key, label, value, color]) => `<article class="metric-card" data-dashboard-metric="${key}" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
     .join("");
-  byId("view-dashboard").classList.toggle("manager-dashboard-view", managerMode);
-  byId("managerDashboard").classList.toggle("is-hidden", !managerMode);
-  byId("standardDashboardOverview").classList.toggle("is-hidden", managerMode);
+  byId("view-dashboard").classList.add("manager-dashboard-view");
+  byId("managerDashboard").classList.remove("is-hidden");
+  byId("standardDashboardOverview").classList.add("is-hidden");
   byId("dashboardAssetsPanel").classList.toggle("is-hidden", !managerMode);
-  byId("dashboardActivityTitle").textContent = managerMode ? "Recent Activity" : "Activity & SLA Watch";
-  byId("slaHealth").classList.toggle("is-hidden", managerMode);
-  if (managerMode) renderManagerDashboard(tickets, values);
+  byId("dashboardActivityTitle").textContent = "Recent Activity";
+  byId("slaHealth").classList.add("is-hidden");
+  renderManagerDashboard(tickets, values, managerMode);
   byId("workQueue").innerHTML = tickets.slice(0, 5).map(renderQueueItem).join("") || emptyState("No visible tickets.");
   byId("workQueue").querySelectorAll("[data-queue-ticket]").forEach((item) => {
     item.addEventListener("click", () => openTicketFromQueue(item.dataset.queueTicket));
@@ -1474,31 +1483,38 @@ function renderDashboard() {
       }
     });
   });
-  const recentActivity = [...visibleActivityLogs()]
+  const dashboardActivity = managerMode ? visibleActivityLogs() : visibleActivityLogs().filter((log) => log.actorId === user?.id);
+  const recentActivity = [...dashboardActivity]
     .sort((a, b) => dateFromText(b.at).getTime() - dateFromText(a.at).getTime())
     .slice(0, 6);
-  byId("activityFeed").innerHTML = managerMode
-    ? recentActivity.map(renderDashboardActivityItem).join("") || emptyState("No activity in your scope.")
-    : recentActivity.map(renderActivityLogItem).join("") || emptyState("No activity in your scope.");
+  byId("activityFeed").innerHTML = recentActivity.map(renderDashboardActivityItem).join("") || emptyState("No activity in your scope.");
   byId("slaHealth").textContent = late ? `${late} late` : "Healthy";
 }
 
-function renderManagerDashboard(tickets, values) {
+function renderManagerDashboard(tickets, values, managerMode = canManage()) {
   const user = currentUser();
   byId("dashboardWelcome").textContent = `Welcome Back, ${user?.firstName || "User"}!`;
 
-  const comparisonTotal = values.new + values.treated;
+  const primaryCount = managerMode ? values.new : values.pending;
+  const primaryLabel = managerMode ? "New" : "Pending";
+  const comparisonTotal = primaryCount + values.treated;
   const treatedPercent = comparisonTotal ? Math.round((values.treated / comparisonTotal) * 100) : 0;
   byId("ticketGauge").style.setProperty("--gauge-value", `${treatedPercent * 1.8}deg`);
-  byId("ticketGauge").setAttribute("aria-label", `${values.new} new tickets and ${values.treated} treated tickets; ${treatedPercent}% treated`);
+  byId("ticketGauge").setAttribute("aria-label", `${primaryCount} ${primaryLabel.toLowerCase()} tickets and ${values.treated} treated tickets; ${treatedPercent}% treated`);
   byId("ticketGaugePercent").textContent = `${treatedPercent}%`;
-  byId("gaugeNewCount").textContent = values.new;
+  byId("gaugeNewCount").textContent = primaryCount;
+  byId("gaugePrimaryLabel").textContent = primaryLabel;
   byId("gaugeTreatedCount").textContent = values.treated;
 
-  const legend = [
+  const legend = managerMode ? [
     ["open", "Open", values.open, "var(--primary)"],
     ["late", "Late", values.late, "var(--red)"],
     ["assigned", "Assigned", values.assigned, "var(--teal)"],
+    ["treated", "Treated", values.treated, "var(--green)"],
+  ] : [
+    ["pending", "Pending", values.pending, "var(--primary)"],
+    ["late", "Late", values.late, "var(--red)"],
+    ["open", "Open", values.open, "var(--teal)"],
     ["treated", "Treated", values.treated, "var(--green)"],
   ];
   byId("managerTicketLegend").innerHTML = legend.map(([key, label, value, color]) => `
@@ -1521,18 +1537,25 @@ function renderManagerDashboard(tickets, values) {
       <span><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></span>
     </article>`).join("");
 
-  const requesterCounts = new Map();
-  tickets.forEach((ticket) => requesterCounts.set(ticket.requesterId, (requesterCounts.get(ticket.requesterId) || 0) + 1));
-  const leaders = [...requesterCounts.entries()]
-    .map(([personId, count]) => ({ person: personById(personId), personId, count }))
-    .sort((a, b) => b.count - a.count || fullName(a.person).localeCompare(fullName(b.person)));
-  byId("usageLeaderboard").innerHTML = leaders.map((leader, index) => `
+  if (managerMode) {
+    byId("usageLeaderboardTitle").textContent = "Usage Leaderboard";
+    const requesterCounts = new Map();
+    tickets.forEach((ticket) => requesterCounts.set(ticket.requesterId, (requesterCounts.get(ticket.requesterId) || 0) + 1));
+    const leaders = [...requesterCounts.entries()]
+      .map(([personId, count]) => ({ person: personById(personId), personId, count }))
+      .sort((a, b) => b.count - a.count || fullName(a.person).localeCompare(fullName(b.person)));
+    byId("usageLeaderboard").innerHTML = leaders.map((leader, index) => `
     <article class="leaderboard-row" role="listitem">
       <span class="leaderboard-rank">${index + 1}</span>
       <span class="leaderboard-avatar">${escapeHtml(leader.person ? personInitials(leader.person) : "?")}</span>
       <span class="leaderboard-person"><strong>${escapeHtml(leader.person ? fullName(leader.person) : personName(leader.personId))}</strong><small>${escapeHtml(leader.person?.department || "User")}</small></span>
       <span class="leaderboard-total"><strong>${leader.count}</strong><small>${leader.count === 1 ? "ticket" : "tickets"}</small></span>
     </article>`).join("") || emptyState("No ticket usage yet.");
+  } else {
+    byId("usageLeaderboardTitle").textContent = "Assigned Assets";
+    const assignedAssets = state.assets.filter((asset) => !asset.archived && assetAssignedToUser(asset, user));
+    byId("usageLeaderboard").innerHTML = assignedAssets.map((asset) => `<article class="assigned-asset-row"><span class="asset-summary-icon assets-total" aria-hidden="true">${dashboardMetricIcon("assets-total")}</span><span><strong>${escapeHtml(asset.device || "Asset")}</strong><small>${escapeHtml(asset.brandModel || asset.serialNumber || "Assigned to you")}</small></span></article>`).join("") || emptyState("No assets assigned to you.");
+  }
 
   const activeAssets = state.assets.filter((asset) => !asset.archived);
   const assetCounts = {
@@ -1549,6 +1572,13 @@ function renderManagerDashboard(tickets, values) {
   ];
   byId("dashboardAssetSummary").innerHTML = assetRows.map(([label, value, icon]) => `
     <article class="asset-summary-row"><span class="asset-summary-icon ${icon}" aria-hidden="true">${dashboardMetricIcon(icon)}</span><span>${escapeHtml(label)}</span><strong>${value}</strong></article>`).join("");
+}
+
+function assetAssignedToUser(asset, user) {
+  if (!user) return false;
+  if (asset.assignedUserId === user.id) return true;
+  const assigned = String(asset.currentUser || "").trim().toLowerCase();
+  return [user.id, user.email, user.username, fullName(user)].filter(Boolean).some((value) => assigned === String(value).trim().toLowerCase());
 }
 
 function dashboardTimingValues(tickets) {
@@ -3562,6 +3592,11 @@ function renderBackend() {
   ]
     .map(([title, value]) => `<article class="article-card"><strong>${title}</strong><p class="meta">${value}</p></article>`)
     .join("");
+  byId("operationsTotals").innerHTML = [
+    ["Total Users", visiblePeople().length],
+    ["All Tickets", scopedTickets().length],
+    ["Total Activity Logs", visibleActivityLogs().length],
+  ].map(([label, value]) => `<article><span>${escapeHtml(label)}</span><strong>${value}</strong></article>`).join("");
 }
 
 function formatSlaDuration() {
