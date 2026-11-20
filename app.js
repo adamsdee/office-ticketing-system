@@ -1256,7 +1256,7 @@ function renderCurrentView() {
   byId(`view-${state.activeView}`).classList.add("active-view");
   const managerDashboardActive = canManage() && state.activeView === "dashboard";
   byId("pageTitle").textContent = viewLabels[state.activeView];
-  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive);
+  byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend");
   byId("globalSearchWrap").classList.toggle("is-hidden", !managerDashboardActive);
   if (!managerDashboardActive) closeGlobalSearchResults();
   byId("newTicketTop").hidden = state.activeView === "settings" || state.activeView === "backend";
@@ -1280,7 +1280,7 @@ function renderClock() {
   const markup = `<strong>${time}</strong><span>${date} | ${timeZone}</span>`;
   byId("dashboardClock").innerHTML = markup;
   byId("assetClock").innerHTML = markup;
-  byId("backendClock").innerHTML = markup;
+  byId("backendClock").innerHTML = `<span class="welcome-date-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" /></svg></span><span><strong>${escapeHtml(time)}</strong><b class="welcome-date-separator" aria-hidden="true">|</b>${escapeHtml(date)}</span>`;
   if (byId("dashboardWelcomeDate")) {
     byId("dashboardWelcomeDate").innerHTML = `<span class="welcome-date-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" /></svg></span><span><strong>${escapeHtml(time)}</strong><b class="welcome-date-separator" aria-hidden="true">|</b>${escapeHtml(date)}</span>`;
   }
@@ -3520,7 +3520,6 @@ function playChimTone(frequency, startAt, duration) {
 
 function renderBackend() {
   if (!canManage()) return;
-  const allTickets = currentRole() === "admin" ? state.tickets.filter((ticket) => personById(ticket.requesterId)?.role !== "super_admin") : state.tickets;
   const visibleLogs = visibleActivityLogs();
   renderActivityLogFilters(visibleLogs);
   const logs = filteredActivityLogs(visibleLogs);
@@ -3531,16 +3530,6 @@ function renderBackend() {
     return sortOrder === "asc" ? -difference : difference;
   });
   if (activityDetailOpen && !orderedLogs.some((log) => log.id === state.activeActivityLogId)) closeActivityDetailLayer(false);
-  const metrics = [
-    ["Total Users", currentRole() === "admin" ? state.people.filter((person) => person.role !== "super_admin").length : state.people.length, "var(--primary)"],
-    ["All Tickets", allTickets.length, "var(--teal)"],
-    ["Total Assets", state.assets.length, "var(--primary-dark)"],
-    ["Late Tickets", allTickets.filter(isLate).length, "var(--red)"],
-    ["Activity Logs", logs.length, "var(--green)"],
-  ];
-  byId("backendMetrics").innerHTML = metrics
-    .map(([label, value, color]) => `<article class="metric-card" style="border-left-color:${color}"><strong>${value}</strong><span>${label}</span></article>`)
-    .join("");
   byId("activityLogList").innerHTML = orderedLogs.map((log) => renderActivityLogItem(log, log.id === state.activeActivityLogId)).join("") || emptyState("No activity logs visible.");
   byId("activityLogList").querySelectorAll("[data-log-id]").forEach((button) => button.addEventListener("click", () => selectActivityLog(button.dataset.logId)));
   renderActivityLogDetail(activityDetailOpen ? orderedLogs.find((log) => log.id === state.activeActivityLogId) : null);

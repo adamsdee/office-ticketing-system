@@ -389,15 +389,9 @@
         </section>
 
         <section id="view-backend" class="view" aria-label="Activity Log">
-          <div class="page-overview">
-            <div id="backendClock" class="dashboard-clock"></div>
-            <div class="metric-dropdown">
-              <button class="metric-toggle" type="button" aria-expanded="false" aria-controls="backendMetrics">Counters ▾</button>
-              <div id="backendMetrics" class="metric-grid"></div>
-            </div>
-          </div>
+          <div id="backendClock" class="manager-welcome-date backend-page-time"></div>
           <div class="backend-layout">
-            <section class="panel">
+            <section class="panel backend-logs-panel">
               <div class="panel-heading">
                 <h2>Logs</h2>
                 <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
@@ -422,6 +416,12 @@
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
             </section>
+            <section class="panel operations-summary-panel">
+              <div class="panel-heading">
+                <h2>Operations Summary</h2>
+              </div>
+              <div id="operationsSummary" class="article-list operations-summary-list"></div>
+            </section>
           </div>
           <div id="activityDetailLayer" class="ticket-detail-layer activity-detail-layer is-hidden" aria-hidden="true">
             <button class="ticket-detail-backdrop" type="button" data-close-activity-detail aria-label="Close activity details"></button>
@@ -431,13 +431,6 @@
               <div id="activityLogDetail" class="activity-log-detail"></div>
             </aside>
           </div>
-          <section class="panel operations-summary-panel">
-            <div class="panel-heading">
-              <h2>Operations Summary</h2>
-              <span class="hint">Admin backend view</span>
-            </div>
-            <div id="operationsSummary" class="article-list operations-summary-list"></div>
-          </section>
         </section>
         <footer class="mobile-footer"><strong>BuyBetter Service Desk</strong><span>&copy; 2026 BuyBetter. IT Department.</span></footer>
       </main>

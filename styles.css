@@ -970,24 +970,35 @@ h2 {
 }
 
 .operations-summary-panel {
-  margin-top: 14px;
+  margin-top: 0;
 }
 
 .operations-summary-list {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: 1fr;
+  align-content: start;
 }
 
 .backend-layout {
   align-items: start;
+  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr);
 }
 
 .backend-layout > .panel {
-  max-height: min(720px, calc(100dvh - 340px));
+  max-height: min(760px, calc(100dvh - 180px));
 }
 
 .backend-layout > .panel:first-child {
   display: flex;
   flex-direction: column;
+}
+
+.backend-page-time {
+  margin: 2px 0 14px;
+  padding: 2px 0 8px;
+}
+
+.operations-summary-panel {
+  overflow-y: auto;
 }
 
 .dashboard-clock {
@@ -1866,7 +1877,8 @@ h2 {
 .activity-log-searchbar {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto auto minmax(150px, auto);
+  grid-template-columns: minmax(260px, 620px) auto auto auto;
+  justify-content: start;
   gap: 8px;
   align-items: center;
   margin-top: 14px;
@@ -1878,9 +1890,11 @@ h2 {
   gap: 6px;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .activity-sort-control select {
+  width: 158px;
   min-height: 38px;
   padding: 0 8px;
 }

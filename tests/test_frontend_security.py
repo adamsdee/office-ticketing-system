@@ -107,7 +107,7 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function globalSearchResults(query)", self.javascript)
     for source in ("scopedTickets()", "visiblePeople()", "state.assets", "state.articles", "visibleActivityLogs()", "lookupOptions"):
       self.assertIn(source, self.javascript)
-    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive)', self.javascript)
+    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend")', self.javascript)
 
   def test_manager_dashboard_uses_compact_labels_and_plain_english_activity(self):
     for removed_text in (
@@ -312,7 +312,8 @@ class FrontendSecurityTests(unittest.TestCase):
 
   def test_mobile_metric_counters_use_dropdowns_beside_each_clock(self):
     mobile_css = self.css.split("@media (max-width: 720px)", 1)[1].split("@media (max-width: 480px)", 1)[0]
-    self.assertEqual(self.html.count('class="metric-toggle"'), 3)
+    self.assertEqual(self.html.count('class="metric-toggle"'), 2)
+    self.assertIn('id="backendClock" class="manager-welcome-date backend-page-time"', self.html)
     self.assertIn('id="assetClock" class="dashboard-clock"', self.html)
     self.assertRegex(mobile_css, r"\.page-overview\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;")
     self.assertRegex(mobile_css, r"\.metric-dropdown \.metric-grid\s*\{[^}]*display:\s*none;")
@@ -383,6 +384,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('"slaSettings"', backend)
     self.assertIn('confirm-resolution', backend)
     self.assertIn('".csv": "text/csv"', attachments)
+
+  def test_activity_log_uses_compact_two_column_layout(self):
+    self.assertNotIn('id="backendMetrics"', self.html)
+    self.assertIn('id="backendClock" class="manager-welcome-date backend-page-time"', self.html)
+    self.assertIn('class="panel backend-logs-panel"', self.html)
+    self.assertIn('class="panel operations-summary-panel"', self.html)
+    self.assertIn('grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr)', self.css)
+    self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend")', self.javascript)
+    self.assertNotIn('byId("backendMetrics").innerHTML', self.javascript)
 
   def test_ticket_labels_names_and_notification_sound_are_user_friendly(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
