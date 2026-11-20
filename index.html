@@ -394,7 +394,10 @@
             <section class="panel backend-logs-panel">
               <div class="panel-heading">
                 <h2>Logs</h2>
-                <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
+                <div class="activity-log-heading-actions">
+                  <button id="downloadLogs" class="secondary-action" type="button" data-tooltip="Download the visible activity log as a CSV file.">Download Logs</button>
+                  <label class="activity-sort-control">Order<select id="activitySortOrder"><option value="desc">Newest to oldest</option><option value="asc">Oldest to newest</option></select></label>
+                </div>
               </div>
               <div class="activity-log-searchbar">
                 <input id="activitySearch" placeholder="Search activity logs" aria-label="Search activity logs" />
@@ -412,7 +415,6 @@
                   </div>
                 </div>
                 <button id="activitySearchButton" class="primary-action" type="button" data-tooltip="Search activity logs.">Search</button>
-                <label class="activity-sort-control">Order<select id="activitySortOrder"><option value="desc">Newest to oldest</option><option value="asc">Oldest to newest</option></select></label>
               </div>
               <div id="activityLogList" class="activity-log-list"></div>
             </section>

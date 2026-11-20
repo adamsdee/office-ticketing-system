@@ -393,6 +393,10 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('grid-template-columns: minmax(0, 1.85fr) minmax(260px, 0.72fr)', self.css)
     self.assertIn('byId("pageTitle").classList.toggle("is-hidden", managerDashboardActive || state.activeView === "backend")', self.javascript)
     self.assertNotIn('byId("backendMetrics").innerHTML', self.javascript)
+    self.assertIn('class="activity-log-heading-actions"', self.html)
+    self.assertRegex(self.css, r"\.backend-layout\s*\{[^}]*height:\s*calc\(100dvh - 128px\)")
+    self.assertRegex(self.css, r"\.workspace\s*\{[^}]*overflow-x:\s*hidden")
+    self.assertIn(".workspace > .view", self.css)
 
   def test_ticket_labels_names_and_notification_sound_are_user_friendly(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
