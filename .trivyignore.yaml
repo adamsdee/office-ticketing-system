@@ -4,6 +4,11 @@ vulnerabilities:
       - "pkg:pypi/msgpack@1.1.2"
     expired_at: 2027-03-07
     statement: The image installs msgpack 1.2.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
+  - id: CVE-2026-114613
+    purls:
+      - "pkg:pypi/msgpack@1.1.2"
+    expired_at: 2027-03-07
+    statement: The image installs msgpack 1.2.3 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
   - id: CVE-2025-47273
     purls:
       - "pkg:pypi/setuptools@70.3.0"
