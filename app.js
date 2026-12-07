@@ -514,6 +514,10 @@ function canManage() {
   return ["super_admin", "admin"].includes(currentRole());
 }
 
+function canPermanentlyDelete() {
+  return currentRole() === "super_admin";
+}
+
 function canEditUser(person) {
   if (!canManage()) return false;
   if (currentRole() === "admin" && person.role === "super_admin") return false;
@@ -1791,6 +1795,9 @@ function renderTicketDetail() {
   const requesterControls = canConfirmResolution(ticket)
     ? `<div class="detail-actions"><button class="primary-action" type="button" data-confirm-resolution="${escapeAttribute(ticket.id)}">Confirm Resolution &amp; Close</button>${canReopenTicket(ticket) ? `<button class="secondary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}">Reopen Ticket</button>` : ""}</div>`
     : canReopenTicket(ticket) ? `<div class="detail-actions"><button class="primary-action" type="button" data-reopen-ticket="${escapeAttribute(ticket.id)}">Reopen Ticket</button></div>` : "";
+  const deleteTicketControl = canPermanentlyDelete()
+    ? `<div class="detail-actions"><button class="danger-action" type="button" data-delete-ticket>Delete Ticket</button></div>`
+    : "";
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
     : "";
@@ -1822,6 +1829,7 @@ function renderTicketDetail() {
     ${supportControls}
     ${requesterControls}
     ${assignmentControls}
+    ${deleteTicketControl}
     <section class="ticket-content-focus" aria-label="Ticket content">
       <h2>${escapeHtml(ticket.title)}</h2>
       <p>${escapeHtml(ticket.description)}</p>
@@ -1853,6 +1861,7 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-resume-timer]")?.addEventListener("click", () => resumeTicketTimer(ticket.id));
   byId("ticketDetail").querySelector("[data-reopen-ticket]")?.addEventListener("click", () => reopenTicket(ticket.id));
   byId("ticketDetail").querySelector("[data-confirm-resolution]")?.addEventListener("click", () => confirmTicketResolution(ticket.id));
+  byId("ticketDetail").querySelector("[data-delete-ticket]")?.addEventListener("click", () => deleteTicket(ticket.id));
   byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, false));
   byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, true));
   byId("ticketDetail").querySelector("[data-ticket-comment-body]")?.addEventListener("input", (event) => { ticketCommentDraft.body = event.target.value; });
@@ -1868,6 +1877,7 @@ function renderTicketDetail() {
   });
   byId("ticketDetail").querySelector("[data-attachment-upload]")?.addEventListener("click", () => byId("ticketDetail").querySelector("[data-attachment-file]").click());
   byId("ticketDetail").querySelector("[data-attachment-file]")?.addEventListener("change", (event) => uploadAttachment(ticket.id, event.target.files[0]));
+  byId("ticketDetail").querySelectorAll("[data-delete-attachment]").forEach((button) => button.addEventListener("click", () => deleteTicketAttachment(ticket.id, button.dataset.deleteAttachment)));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
 }
 
@@ -1876,8 +1886,34 @@ function renderTicketAttachment(ticket, attachment) {
   return `<article class="ticket-attachment-card">
     <span class="ticket-attachment-icon" aria-hidden="true">${attachmentFileIcon(attachment.contentType)}</span>
     <span class="ticket-attachment-copy"><strong>${escapeHtml(attachment.name)}</strong><small>${formatFileSize(attachment.sizeBytes)} | ${escapeHtml(personName(attachment.uploadedById))} | ${escapeHtml(formatDisplayDateTime(attachment.createdAt))}</small></span>
-    <span class="ticket-attachment-actions"><a class="secondary-action" href="${baseUrl}?view=true" target="_blank" rel="noopener">View</a><a class="primary-action" href="${baseUrl}" download>Download</a></span>
+    <span class="ticket-attachment-actions"><a class="secondary-action" href="${baseUrl}?view=true" target="_blank" rel="noopener">View</a><a class="primary-action" href="${baseUrl}" download>Download</a>${canPermanentlyDelete() ? `<button class="danger-action" type="button" data-delete-attachment="${escapeAttribute(attachment.id)}">Delete</button>` : ""}</span>
   </article>`;
+}
+
+async function deleteTicket(ticketId) {
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete tickets.");
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!ticket || !await confirmAppAction({ title: "Delete Ticket", message: `Permanently delete ${ticketLabel(ticket)} and all of its comments, history, and attachments? This cannot be undone.`, confirmLabel: "Delete", danger: true })) return;
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, { method: "DELETE" });
+    closeTicketDetailLayer(false);
+    await hydrateFromBackend();
+    notify("Ticket deleted.", "success");
+  } catch (error) {
+    notify(error.message, "error");
+  }
+}
+
+async function deleteTicketAttachment(ticketId, attachmentId) {
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete attachments.");
+  if (!await confirmAppAction({ title: "Delete Attachment", message: "Permanently delete this attachment? This cannot be undone.", confirmLabel: "Delete", danger: true })) return;
+  try {
+    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE" });
+    await hydrateFromBackend();
+    notify("Attachment deleted.", "success");
+  } catch (error) {
+    notify(error.message, "error");
+  }
 }
 
 function canAccessTicketAttachments(ticket) {
@@ -2179,7 +2215,7 @@ function assetActionMenu(asset) {
       <button type="button" data-asset-action="edit" data-asset-id="${escapeAttribute(asset.id)}">Edit</button>
       <button type="button" data-asset-action="archive" data-asset-id="${escapeAttribute(asset.id)}">Archive</button>
       <button type="button" data-asset-action="download-history" data-asset-id="${escapeAttribute(asset.id)}">Download History</button>
-      <button type="button" data-asset-action="delete" data-asset-id="${escapeAttribute(asset.id)}">Delete</button>
+      ${canPermanentlyDelete() ? `<button type="button" data-asset-action="delete" data-asset-id="${escapeAttribute(asset.id)}">Delete</button>` : ""}
     </div>
   </details>`;
 }
@@ -2459,7 +2495,7 @@ async function archiveAsset(assetId) {
 }
 
 async function deleteAsset(assetId) {
-  if (!canManage()) return notify("Only Super Admin and Admin can delete assets.");
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete assets.");
   const asset = state.assets.find((item) => item.id === assetId);
   if (!asset) return notify("Asset not found.");
   if (!await confirmAppAction({ title: "Delete Asset", message: `Permanently delete asset ${asset.serialNumber}? The asset and its custody history cannot be recovered.`, confirmLabel: "Delete", danger: true })) return;
@@ -2818,7 +2854,7 @@ function renderPeople() {
               : ""
           }
           ${
-            canArchiveOrDeleteUser(person) && person.archived
+            canPermanentlyDelete() && canArchiveOrDeleteUser(person) && person.archived
               ? `<button class="danger-action" type="button" data-delete-user="${escapeAttribute(person.id)}" data-tooltip="Permanently delete this archived account while retaining anonymized service history.">Delete</button>`
               : ""
           }
@@ -3206,6 +3242,7 @@ async function restoreUser(userId) {
 }
 
 async function deleteUser(userId) {
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete users.");
   const person = state.people.find((item) => item.id === userId);
   if (!person || !canArchiveOrDeleteUser(person)) return notify("You cannot delete this user.");
   if (!person.archived) return notify("Archive this account before deleting it.");
@@ -3310,7 +3347,7 @@ function articleActionMenu(article) {
   return `<details class="article-action-menu"><summary aria-label="Article actions">&#8942;</summary><div class="article-action-list">
     <button type="button" data-article-action="edit" data-article-id="${escapeAttribute(article.id)}">Edit</button>
     <button type="button" data-article-action="archive" data-article-id="${escapeAttribute(article.id)}">${article.published === false ? "Unarchive" : "Archive"}</button>
-    <button type="button" class="danger-text" data-article-action="delete" data-article-id="${escapeAttribute(article.id)}">Delete</button>
+    ${canPermanentlyDelete() ? `<button type="button" class="danger-text" data-article-action="delete" data-article-id="${escapeAttribute(article.id)}">Delete</button>` : ""}
   </div></details>`;
 }
 
@@ -3347,6 +3384,7 @@ async function updateKnowledgeArticle(article, changes) {
 }
 
 async function deleteKnowledgeArticle(article) {
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete knowledge articles.");
   if (!await confirmAppAction({ title: "Delete Article", message: `Permanently delete “${article.title}”? This cannot be undone.`, confirmLabel: "Delete", danger: true })) return;
   try {
     await apiRequest(`/api/knowledge/${encodeURIComponent(article.id)}`, { method: "DELETE" });
@@ -3444,12 +3482,12 @@ function renderSettings() {
     const options = lookupOptions[list.kind] || (state.lookups[list.kind] || []).map((value) => ({ id: "", value, locked: list.kind === "status" }));
     const workflowControlled = list.kind === "status";
     return `<div class="lookup-row lookup-manager-row">
-      <div class="lookup-heading"><strong>${escapeHtml(list.label)}</strong><div>${workflowControlled ? '<span class="status-pill">Workflow controlled</span>' : ""}${!list.protected ? `<button class="text-action danger-text" type="button" data-delete-lookup-list="${escapeAttribute(list.kind)}">Delete List</button>` : ""}</div></div>
+      <div class="lookup-heading"><strong>${escapeHtml(list.label)}</strong><div>${workflowControlled ? '<span class="status-pill">Workflow controlled</span>' : ""}${canPermanentlyDelete() && !list.protected ? `<button class="text-action danger-text" type="button" data-delete-lookup-list="${escapeAttribute(list.kind)}">Delete List</button>` : ""}</div></div>
       <div class="lookup-control-row">
         <select data-lookup-select="${escapeAttribute(list.kind)}" aria-label="${escapeAttribute(list.label)} values">${options.length ? options.map((option) => `<option value="${escapeAttribute(option.id)}">${escapeHtml(option.value)}</option>`).join("") : '<option value="">No values yet</option>'}</select>
         <button class="secondary-action" type="button" data-add-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled ? "disabled" : ""}>Add Value</button>
         <button class="quiet-action" type="button" data-rename-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled || !options.some((option) => option.id) ? "disabled" : ""}>Rename Selected</button>
-        <button class="quiet-action danger-text" type="button" data-delete-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled || !options.some((option) => option.id) ? "disabled" : ""}>Delete Selected</button>
+        ${canPermanentlyDelete() ? `<button class="quiet-action danger-text" type="button" data-delete-lookup-value="${escapeAttribute(list.kind)}" ${workflowControlled || !options.some((option) => option.id) ? "disabled" : ""}>Delete Selected</button>` : ""}
       </div>
     </div>`;
   }).join("");
@@ -3781,7 +3819,21 @@ function renderActivityLogDetail(log) {
   ];
   byId("activityLogDetail").innerHTML = rows
     .map(([label, value]) => `<div class="detail-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "-")}</strong></div>`)
-    .join("");
+    .join("") + (canPermanentlyDelete() ? `<div class="dialog-actions"><button class="quiet-action" type="button" data-archive-log>Archive Log</button></div>` : "");
+  byId("activityLogDetail").querySelector("[data-archive-log]")?.addEventListener("click", () => archiveActivityLog(log.id));
+}
+
+async function archiveActivityLog(logId) {
+  if (!canPermanentlyDelete()) return notify("Only Super Admin can archive activity logs.");
+  if (!await confirmAppAction({ title: "Archive Activity Log", message: "Archive this log entry? It will be removed from the active log list but retained in the database.", confirmLabel: "Archive" })) return;
+  try {
+    await apiRequest(`/api/audit/${encodeURIComponent(logId)}/archive`, { method: "POST" });
+    closeActivityDetailLayer(false);
+    await hydrateFromBackend();
+    notify("Activity log archived.", "success");
+  } catch (error) {
+    notify(error.message, "error");
+  }
 }
 
 function shortLogId(logId) {

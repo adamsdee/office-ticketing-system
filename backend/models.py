@@ -248,6 +248,7 @@ class AuditEvent(Base):
   ip_address: Mapped[str | None] = mapped_column(String(64))
   user_agent: Mapped[str | None] = mapped_column(String(512))
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
+  archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class Notification(Base):

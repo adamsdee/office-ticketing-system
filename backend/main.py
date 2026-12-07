@@ -433,7 +433,7 @@ def scoped_people_query(user: User):
 def audit_rows_for(db: Session, user: User, since: datetime | None = None, limit: int = 250) -> list[dict]:
   if user.role not in MANAGER_ROLES:
     return []
-  query = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit)
+  query = select(AuditEvent).where(AuditEvent.archived_at.is_(None)).order_by(AuditEvent.created_at.desc()).limit(limit)
   if since:
     query = query.where(AuditEvent.created_at > since)
   if user.role == "admin":
@@ -603,6 +603,29 @@ def create_ticket(payload: TicketCreate, request: Request, user: User = Depends(
   db.commit()
   db.refresh(ticket)
   return ticket_dict(ticket)
+
+
+@app.delete("/api/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_ticket(ticket_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin")
+  ticket = db.get(Ticket, ticket_id)
+  if not ticket:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+  before = ticket_dict(ticket)
+  stored_names = list(db.scalars(select(TicketAttachment.stored_name).where(TicketAttachment.ticket_id == ticket.id)))
+  db.execute(sa_delete(Notification).where(Notification.entity_type == "ticket", Notification.entity_id == ticket.id))
+  db.execute(sa_delete(TicketAttachment).where(TicketAttachment.ticket_id == ticket.id))
+  db.execute(sa_delete(TicketComment).where(TicketComment.ticket_id == ticket.id))
+  db.execute(sa_delete(TicketHistory).where(TicketHistory.ticket_id == ticket.id))
+  db.delete(ticket)
+  record_audit(db, request, actor, "ticket.deleted", "ticket", ticket.id, before=before)
+  db.commit()
+  storage_root = settings.attachment_storage_dir.resolve()
+  for stored_name in stored_names:
+    path = storage_root / stored_name
+    if path.parent == storage_root:
+      path.unlink(missing_ok=True)
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.patch("/api/tickets/{ticket_id}", dependencies=[Depends(require_csrf)])
@@ -779,6 +802,28 @@ def download_attachment(
   if path.parent != settings.attachment_storage_dir.resolve() or not path.is_file():
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file not found")
   return FileResponse(path, media_type=attachment.content_type, filename=attachment.original_name, content_disposition_type="inline" if view else "attachment")
+
+
+@app.delete("/api/tickets/{ticket_id}/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_attachment(
+  ticket_id: str,
+  attachment_id: str,
+  request: Request,
+  actor: User = Depends(get_active_user),
+  db: Session = Depends(get_db),
+):
+  require_roles(actor, "super_admin")
+  attachment = db.get(TicketAttachment, attachment_id)
+  if not attachment or attachment.ticket_id != ticket_id:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+  path = settings.attachment_storage_dir.resolve() / attachment.stored_name
+  before = {"ticket_id": ticket_id, "name": attachment.original_name, "size_bytes": attachment.size_bytes, "sha256": attachment.sha256}
+  db.delete(attachment)
+  record_audit(db, request, actor, "ticket.attachment_deleted", "ticket_attachment", attachment.id, before=before)
+  db.commit()
+  if path.parent == settings.attachment_storage_dir.resolve():
+    path.unlink(missing_ok=True)
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.post("/api/tickets/{ticket_id}/pause", dependencies=[Depends(require_csrf)])
@@ -975,6 +1020,7 @@ def admin_reset_user_password(user_id: str, payload: AdminPasswordReset, request
 
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def delete_user(user_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin")
   target = db.get(User, user_id)
   if not target or not can_manage_user(actor, target) or target.id == actor.id:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -1153,7 +1199,7 @@ def archive_asset(asset_id: str, request: Request, actor: User = Depends(get_act
 
 @app.delete("/api/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def delete_asset(asset_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  require_roles(actor, "super_admin", "admin")
+  require_roles(actor, "super_admin")
   asset = db.get(Asset, asset_id)
   if not asset:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
@@ -1263,7 +1309,7 @@ def update_article(article_id: str, payload: ArticleUpdate, request: Request, ac
 
 @app.delete("/api/knowledge/{article_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def delete_article(article_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  require_roles(actor, "super_admin", "admin")
+  require_roles(actor, "super_admin")
   article = db.get(KnowledgeArticle, article_id)
   if not article:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
@@ -1313,7 +1359,7 @@ def create_lookup_list(payload: LookupListCreate, request: Request, actor: User 
 
 @app.delete("/api/lookup-lists/{kind}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def delete_lookup_list(kind: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  require_roles(actor, "super_admin", "admin")
+  require_roles(actor, "super_admin")
   if kind in BUILTIN_LOOKUP_KINDS:
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Built-in lists cannot be deleted")
   existing_lists = custom_lookup_lists(db)
@@ -1386,7 +1432,7 @@ def rename_lookup(lookup_id: str, payload: LookupUpdate, request: Request, actor
 
 @app.delete("/api/lookups/{lookup_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 def delete_lookup(lookup_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
-  require_roles(actor, "super_admin", "admin")
+  require_roles(actor, "super_admin")
   item = db.get(LookupValue, lookup_id)
   if not item or not item.active:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dropdown option not found")
@@ -1461,11 +1507,23 @@ def mark_ticket_notifications_read(ticket_id: str, user: User = Depends(get_acti
 @app.get("/api/audit")
 def list_audit(user: User = Depends(get_active_user), db: Session = Depends(get_db), limit: int = 100, offset: int = 0):
   require_roles(user, "super_admin", "admin")
-  query = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(min(max(limit, 1), 200)).offset(max(offset, 0))
+  query = select(AuditEvent).where(AuditEvent.archived_at.is_(None)).order_by(AuditEvent.created_at.desc()).limit(min(max(limit, 1), 200)).offset(max(offset, 0))
   if user.role == "admin":
     super_ids = select(User.id).where(User.role == "super_admin")
     query = query.where(or_(AuditEvent.actor_id.is_(None), AuditEvent.actor_id.not_in(super_ids)))
   return [{"id": event.id, "actorId": event.actor_id, "action": event.action, "entityType": event.entity_type, "entityId": event.entity_id, "createdAt": event.created_at.isoformat(), "requestId": event.request_id} for event in db.scalars(query)]
+
+
+@app.post("/api/audit/{event_id}/archive", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def archive_audit_event(event_id: str, request: Request, actor: User = Depends(get_active_user), db: Session = Depends(get_db)):
+  require_roles(actor, "super_admin")
+  event = db.get(AuditEvent, event_id)
+  if not event or event.archived_at:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity log not found")
+  event.archived_at = utcnow()
+  record_audit(db, request, actor, "audit.archived", "audit_event", event.id, before={"action": event.action, "entity_type": event.entity_type, "entity_id": event.entity_id})
+  db.commit()
+  return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 app.mount("/assets", StaticFiles(directory=ROOT / "assets"), name="assets")

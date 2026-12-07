@@ -375,6 +375,15 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn('internal-ticket-comment', self.javascript)
     self.assertIn('.internal-note-tag', self.css)
 
+  def test_super_admin_destructive_controls_and_log_archiving_are_wired(self):
+    self.assertIn('function canPermanentlyDelete()', self.javascript)
+    self.assertIn('data-delete-ticket', self.javascript)
+    self.assertIn('data-delete-attachment', self.javascript)
+    self.assertIn('function deleteTicket(ticketId)', self.javascript)
+    self.assertIn('function deleteTicketAttachment(ticketId, attachmentId)', self.javascript)
+    self.assertIn('function archiveActivityLog(logId)', self.javascript)
+    self.assertIn('/api/audit/${encodeURIComponent(logId)}/archive', self.javascript)
+
   def test_sla_logs_attachments_confirmation_and_reports_are_wired(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
     attachments = (Path(__file__).resolve().parent.parent / "backend" / "attachments.py").read_text(encoding="utf-8")

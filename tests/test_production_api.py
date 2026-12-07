@@ -88,6 +88,31 @@ class ProductionApiTests(unittest.TestCase):
   def test_protected_endpoint_requires_authentication(self):
     self.assertEqual(self.client.get("/api/tickets").status_code, 401)
 
+  def test_only_super_admin_can_delete_ticket(self):
+    csrf = self.login("admin", "SecureAdmin123!")
+    denied = self.client.delete("/api/tickets/TK-ONE", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(denied.status_code, 403, denied.text)
+    csrf = self.login("superadmin", "SecureSuper123!")
+    deleted = self.client.delete("/api/tickets/TK-ONE", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(deleted.status_code, 204, deleted.text)
+    with self.session_factory() as db:
+      self.assertIsNone(db.get(Ticket, "TK-ONE"))
+      self.assertIsNotNone(db.scalar(select(AuditEvent).where(AuditEvent.action == "ticket.deleted", AuditEvent.entity_id == "TK-ONE")))
+
+  def test_super_admin_archives_audit_log_without_deleting_it(self):
+    with self.session_factory.begin() as db:
+      event = AuditEvent(action="ticket.updated", entity_type="ticket", entity_id="TK-ONE", request_id="archive-test")
+      db.add(event)
+      db.flush()
+      event_id = event.id
+    csrf = self.login("superadmin", "SecureSuper123!")
+    archived = self.client.post(f"/api/audit/{event_id}/archive", headers={"X-CSRF-Token": csrf})
+    self.assertEqual(archived.status_code, 204, archived.text)
+    with self.session_factory() as db:
+      retained = db.get(AuditEvent, event_id)
+      self.assertIsNotNone(retained)
+      self.assertIsNotNone(retained.archived_at)
+
   def test_request_id_is_bounded_and_malformed_content_length_is_rejected(self):
     response = self.client.get("/api/health/live", headers={"X-Request-ID": "x" * 500})
     self.assertEqual(response.status_code, 200)
@@ -310,7 +335,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(custom_status.status_code, 422)
 
   def test_lookup_can_be_renamed_with_usage_migrated_and_deleted_when_unused(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     baseline = self.client.post(
       "/api/lookups", json={"kind": "category", "value": "General"}, headers={"X-CSRF-Token": csrf},
     )
@@ -338,7 +363,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertNotIn(lookup_id, [item["id"] for item in values])
 
   def test_workflow_status_options_cannot_be_renamed_or_deleted(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     created = self.client.post(
       "/api/lookups", json={"kind": "status", "value": "Open"}, headers={"X-CSRF-Token": csrf},
     )
@@ -352,7 +377,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(deleted.status_code, 422, deleted.text)
 
   def test_custom_lookup_list_can_manage_values_and_be_deleted(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     created = self.client.post(
       "/api/lookup-lists", json={"name": "Office Location", "initial_value": "Lagos"}, headers={"X-CSRF-Token": csrf},
     )
@@ -371,7 +396,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertNotIn(kind, after["lookups"])
 
   def test_article_can_be_edited_archived_hidden_from_users_and_deleted(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     created = self.client.post(
       "/api/knowledge",
       json={"title": "VPN Guide", "category": "Network", "visibility": "All employees", "content": "Original steps", "published": True},
@@ -396,7 +421,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(deleted.status_code, 204, deleted.text)
 
   def test_builtin_lookup_list_cannot_be_deleted(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     response = self.client.delete("/api/lookup-lists/category", headers={"X-CSRF-Token": csrf})
     self.assertEqual(response.status_code, 422, response.text)
 
@@ -482,7 +507,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertTrue(response_data["must_change_password"])
 
   def test_archived_user_can_be_permanently_deleted_without_losing_ticket_history(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     archived = self.client.patch(
       "/api/users/U-TWO",
       json={"version": 1, "active": False, "archived": True},
@@ -499,7 +524,7 @@ class ProductionApiTests(unittest.TestCase):
       self.assertEqual(event.entity_id, "U-TWO")
 
   def test_user_must_be_archived_before_permanent_deletion(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     response = self.client.delete("/api/users/U-TWO", headers={"X-CSRF-Token": csrf})
     self.assertEqual(response.status_code, 409, response.text)
     with self.session_factory() as db:
@@ -551,7 +576,7 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(accepted.status_code, 201, accepted.text)
 
   def test_asset_can_be_edited_archived_or_permanently_deleted(self):
-    csrf = self.login("admin", "SecureAdmin123!")
+    csrf = self.login("superadmin", "SecureSuper123!")
     payload = {
       "device": "Laptop", "brand_model": "Original Model", "serial_number": "ASSET-EDIT-1",
       "asset_tag": "EDIT-1", "operating_system": "Windows 11", "status": "assigned", "condition": "good",
