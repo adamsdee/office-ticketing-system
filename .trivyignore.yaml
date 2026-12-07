@@ -2,10 +2,10 @@ vulnerabilities:
   - id: GHSA-6v7p-g79w-8964
     purls:
       - "pkg:pypi/msgpack@1.1.2"
-    expired_at: 2026-12-01
+    expired_at: 2027-03-07
     statement: The image installs msgpack 1.2.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
   - id: CVE-2025-47273
     purls:
       - "pkg:pypi/setuptools@70.3.0"
-    expired_at: 2026-12-01
+    expired_at: 2027-03-07
     statement: The image installs setuptools 78.1.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.

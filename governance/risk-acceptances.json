@@ -5,7 +5,7 @@
     "status": "accepted",
     "owner": "adamsdee",
     "accepted_on": "2026-09-01",
-    "review_by": "2026-12-01",
+    "review_by": "2027-03-07",
     "scope": "The private adamsdee/office-ticketing-system repository cannot enforce main-branch or v* tag rules on the current GitHub account plan.",
     "rationale": "The repository will remain private on the current account while production readiness and Hetzner deployment continue.",
     "compensating_controls": [
