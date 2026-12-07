@@ -521,6 +521,84 @@ canvas {
   max-width: 100%;
 }
 
+.ticket-create-attachment-field {
+  display: grid;
+  gap: 9px;
+}
+
+.selected-attachment,
+.ticket-attachment-card {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+}
+
+.selected-attachment {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 9px 11px;
+}
+
+.selected-attachment > span,
+.ticket-attachment-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.selected-attachment strong,
+.selected-attachment small,
+.ticket-attachment-copy strong,
+.ticket-attachment-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected-attachment small,
+.ticket-attachment-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ticket-attachment-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ticket-attachment-card {
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  padding: 10px;
+}
+
+.ticket-attachment-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.ticket-attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ticket-attachment-actions a {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 .topbar {
   margin-bottom: 18px;
   flex-wrap: wrap;
@@ -3617,6 +3695,14 @@ dialog::backdrop {
   .report-date-grid,
   .sla-time-inputs {
     grid-template-columns: 1fr;
+  }
+
+  .ticket-attachment-card {
+    grid-template-columns: 38px minmax(0, 1fr);
+  }
+
+  .ticket-attachment-actions {
+    grid-column: 1 / -1;
   }
 
   .settings-role-panel .role-matrix {

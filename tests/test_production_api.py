@@ -425,6 +425,11 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(download.status_code, 200)
     self.assertEqual(download.content, b"%PDF-1.4\n%%EOF")
     self.assertIn("attachment", download.headers["content-disposition"])
+    preview = self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}?view=true")
+    self.assertEqual(preview.status_code, 200)
+    self.assertIn("inline", preview.headers["content-disposition"])
+    self.login("admin", "SecureAdmin123!")
+    self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}").status_code, 200)
     self.login("usertwo", "SecureUser456!")
     self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}").status_code, 404)
 

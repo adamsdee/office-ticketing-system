@@ -460,13 +460,18 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
     "id": item.id, "actorId": item.actor_id, "actorName": user_display_name(db, item.actor_id),
     "action": item.action, "at": item.created_at.isoformat(),
   } for item in db.scalars(history_query.order_by(TicketHistory.created_at))]
+  attachment_items = db.scalars(select(TicketAttachment).where(
+    TicketAttachment.ticket_id == ticket.id,
+  ).order_by(TicketAttachment.created_at)) if can_access_ticket_attachments(actor, ticket) else []
   result["attachments"] = [{
     "id": item.id, "name": item.original_name, "contentType": item.content_type,
     "sizeBytes": item.size_bytes, "uploadedById": item.uploaded_by_id, "createdAt": item.created_at.isoformat(),
-  } for item in db.scalars(select(TicketAttachment).where(
-    TicketAttachment.ticket_id == ticket.id,
-  ).order_by(TicketAttachment.created_at))]
+  } for item in attachment_items]
   return result
+
+
+def can_access_ticket_attachments(actor: User, ticket: Ticket) -> bool:
+  return actor.role in MANAGER_ROLES or ticket.requester_id == actor.id
 
 
 @app.get("/api/bootstrap")
@@ -716,7 +721,7 @@ async def upload_attachment(
   if not settings.attachments_enabled:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachments are disabled")
   ticket = db.get(Ticket, ticket_id)
-  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
+  if not ticket or not can_access_ticket_attachments(user, ticket):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
   content = await file.read(settings.max_attachment_bytes + 1)
   await file.close()
@@ -758,13 +763,14 @@ async def upload_attachment(
 def download_attachment(
   ticket_id: str,
   attachment_id: str,
+  view: bool = False,
   user: User = Depends(get_active_user),
   db: Session = Depends(get_db),
 ):
   if not settings.attachments_enabled:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachments are disabled")
   ticket = db.get(Ticket, ticket_id)
-  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
+  if not ticket or not can_access_ticket_attachments(user, ticket):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
   attachment = db.get(TicketAttachment, attachment_id)
   if not attachment or attachment.ticket_id != ticket.id or attachment.scan_status not in {"clean", "not_configured"}:
@@ -772,7 +778,7 @@ def download_attachment(
   path = settings.attachment_storage_dir.resolve() / attachment.stored_name
   if path.parent != settings.attachment_storage_dir.resolve() or not path.is_file():
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file not found")
-  return FileResponse(path, media_type=attachment.content_type, filename=attachment.original_name, content_disposition_type="attachment")
+  return FileResponse(path, media_type=attachment.content_type, filename=attachment.original_name, content_disposition_type="inline" if view else "attachment")
 
 
 @app.post("/api/tickets/{ticket_id}/pause", dependencies=[Depends(require_csrf)])

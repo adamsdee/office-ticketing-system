@@ -806,6 +806,8 @@ function bindEvents() {
   byId("closeActivityDetail").addEventListener("click", closeActivityDetailLayer);
   byId("activityDetailLayer").querySelector("[data-close-activity-detail]").addEventListener("click", closeActivityDetailLayer);
   byId("saveTicket").addEventListener("click", saveTicket);
+  byId("ticketCreateAttachment").addEventListener("change", renderSelectedTicketAttachment);
+  byId("removeTicketCreateAttachment").addEventListener("click", clearSelectedTicketAttachment);
   byId("addAsset").addEventListener("click", openCreateAssetDialog);
   byId("saveAsset").addEventListener("click", saveAsset);
   byId("assetStatus").addEventListener("change", updateAssetRequiredState);
@@ -1792,7 +1794,8 @@ function renderTicketDetail() {
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
     : "";
-  const attachmentUpload = attachmentsEnabled && canCommentOnTicket(ticket)
+  const attachmentAccess = attachmentsEnabled && canAccessTicketAttachments(ticket);
+  const attachmentUpload = attachmentAccess
     ? `<input class="is-hidden" type="file" data-attachment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" />
        <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
     : "";
@@ -1835,9 +1838,9 @@ function renderTicketDetail() {
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
-    ${attachmentsEnabled ? `<div class="detail-section">
+    ${attachmentAccess ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
-      ${(ticket.attachments || []).map((item) => `<p><a href="/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><br><span class="meta">${formatFileSize(item.sizeBytes)} | ${escapeHtml(personName(item.uploadedById))} | ${escapeHtml(formatDisplayDateTime(item.createdAt))}</span></p>`).join("") || "<p class='meta'>No attachments.</p>"}
+      <div class="ticket-attachment-list">${(ticket.attachments || []).map((item) => renderTicketAttachment(ticket, item)).join("") || "<p class='meta'>No attachments.</p>"}</div>
     </div>` : ""}
     <div class="detail-section history-action-row"><button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button></div>
   </div>`;
@@ -1864,6 +1867,26 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-attachment-upload]")?.addEventListener("click", () => byId("ticketDetail").querySelector("[data-attachment-file]").click());
   byId("ticketDetail").querySelector("[data-attachment-file]")?.addEventListener("change", (event) => uploadAttachment(ticket.id, event.target.files[0]));
   byId("ticketDetail").querySelector("[data-history]").addEventListener("click", () => openHistoryDialog(ticket.id));
+}
+
+function renderTicketAttachment(ticket, attachment) {
+  const baseUrl = `/api/tickets/${encodeURIComponent(ticket.id)}/attachments/${encodeURIComponent(attachment.id)}`;
+  return `<article class="ticket-attachment-card">
+    <span class="ticket-attachment-icon" aria-hidden="true">${attachmentFileIcon(attachment.contentType)}</span>
+    <span class="ticket-attachment-copy"><strong>${escapeHtml(attachment.name)}</strong><small>${formatFileSize(attachment.sizeBytes)} | ${escapeHtml(personName(attachment.uploadedById))} | ${escapeHtml(formatDisplayDateTime(attachment.createdAt))}</small></span>
+    <span class="ticket-attachment-actions"><a class="secondary-action" href="${baseUrl}?view=true" target="_blank" rel="noopener">View</a><a class="primary-action" href="${baseUrl}" download>Download</a></span>
+  </article>`;
+}
+
+function canAccessTicketAttachments(ticket) {
+  return Boolean(ticket && (canManage() || ticket.requesterId === currentUser()?.id));
+}
+
+function attachmentFileIcon(contentType) {
+  if (String(contentType).startsWith("image/")) return "IMG";
+  if (contentType === "application/pdf") return "PDF";
+  if (String(contentType).includes("sheet") || String(contentType).includes("excel")) return "XLS";
+  return "FILE";
 }
 
 async function updateTicketStatus(ticketId, status) {
@@ -3808,9 +3831,21 @@ function openTicketDialog() {
   populateSelect("ticketChannel", state.lookups.channel);
   byId("ticketTitle").value = "";
   byId("ticketDescription").value = "";
-  byId("ticketCreateAttachment").value = "";
-  byId("ticketCreateAttachment").closest("label").hidden = !attachmentsEnabled;
+  clearSelectedTicketAttachment();
+  byId("ticketCreateAttachmentField").hidden = !attachmentsEnabled;
   showDialog("ticketDialog", "ticket-new");
+}
+
+function renderSelectedTicketAttachment() {
+  const file = byId("ticketCreateAttachment").files?.[0];
+  byId("ticketCreateAttachmentPreview").classList.toggle("is-hidden", !file);
+  byId("ticketCreateAttachmentName").textContent = file?.name || "";
+  byId("ticketCreateAttachmentSize").textContent = file ? formatFileSize(file.size) : "";
+}
+
+function clearSelectedTicketAttachment() {
+  byId("ticketCreateAttachment").value = "";
+  renderSelectedTicketAttachment();
 }
 
 function allowedTeamsForTicket() {

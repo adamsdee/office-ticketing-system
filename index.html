@@ -466,7 +466,13 @@
           <label>Urgency<select id="ticketUrgency"></select></label>
           <label>Team<select id="ticketTeam"></select></label>
           <label>Channel<select id="ticketChannel"></select></label>
-          <label class="wide">Attachment (optional)<input id="ticketCreateAttachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>
+          <div id="ticketCreateAttachmentField" class="wide ticket-create-attachment-field">
+            <label>Attachment (optional)<input id="ticketCreateAttachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>
+            <div id="ticketCreateAttachmentPreview" class="selected-attachment is-hidden">
+              <span><strong id="ticketCreateAttachmentName"></strong><small id="ticketCreateAttachmentSize"></small></span>
+              <button id="removeTicketCreateAttachment" class="quiet-action danger-text" type="button">Remove</button>
+            </div>
+          </div>
         </div>
         <div class="dialog-actions">
           <button class="quiet-action" value="cancel" type="submit" formnovalidate>Cancel</button>

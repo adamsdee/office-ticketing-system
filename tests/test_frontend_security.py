@@ -376,12 +376,15 @@ class FrontendSecurityTests(unittest.TestCase):
   def test_sla_logs_attachments_confirmation_and_reports_are_wired(self):
     backend = (Path(__file__).resolve().parent.parent / "backend" / "main.py").read_text(encoding="utf-8")
     attachments = (Path(__file__).resolve().parent.parent / "backend" / "attachments.py").read_text(encoding="utf-8")
-    for element_id in ("slaTreatmentHours", "slaTreatmentMinutes", "activitySortOrder", "activityLogPagination", "ticketCreateAttachment", "monthlyReportCard", "monthlyReportDialog", "monthlyReportFrom", "monthlyReportTo", "downloadPeopleTemplate"):
+    for element_id in ("slaTreatmentHours", "slaTreatmentMinutes", "activitySortOrder", "activityLogPagination", "ticketCreateAttachment", "ticketCreateAttachmentPreview", "removeTicketCreateAttachment", "monthlyReportCard", "monthlyReportDialog", "monthlyReportFrom", "monthlyReportTo", "downloadPeopleTemplate"):
       self.assertIn(f'id="{element_id}"', self.html)
     self.assertIn('backend: "Activity Log"', self.javascript)
     self.assertIn('sortOrder: "desc"', self.javascript)
     self.assertIn("function shortLogId(logId)", self.javascript)
     self.assertIn("function downloadMonthlyReport()", self.javascript)
+    self.assertIn("function renderTicketAttachment(ticket, attachment)", self.javascript)
+    self.assertIn('?view=true', self.javascript)
+    self.assertIn("function clearSelectedTicketAttachment()", self.javascript)
     self.assertIn("data-confirm-resolution", self.javascript)
     self.assertIn('"slaPausedRemainingMs"', backend)
     self.assertIn('"slaSettings"', backend)
