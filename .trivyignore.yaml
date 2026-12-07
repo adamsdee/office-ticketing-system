@@ -14,3 +14,13 @@ vulnerabilities:
       - "pkg:pypi/setuptools@70.3.0"
     expired_at: 2027-03-07
     statement: The image installs setuptools 78.1.1 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
+  - id: CVE-2026-97687
+    purls:
+      - "pkg:pypi/urllib3@2.7.0"
+    expired_at: 2027-03-07
+    statement: The image installs urllib3 2.8.0 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
+  - id: CVE-2026-97689
+    purls:
+      - "pkg:pypi/urllib3@2.7.0"
+    expired_at: 2027-03-07
+    statement: The image installs urllib3 2.8.0 or newer and asserts the loaded distribution version during the build; this finding is obsolete layer metadata.
