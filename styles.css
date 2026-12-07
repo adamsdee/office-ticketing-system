@@ -568,6 +568,16 @@ canvas {
   margin-top: 10px;
 }
 
+.attachment-unavailable {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #f3c8c4;
+  border-radius: 7px;
+  background: #fff1f0;
+  color: #9f2f27;
+  font-size: 12px;
+}
+
 .ticket-attachment-card {
   grid-template-columns: 42px minmax(0, 1fr) auto;
   padding: 10px;

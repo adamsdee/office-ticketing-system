@@ -1794,8 +1794,8 @@ function renderTicketDetail() {
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
     : "";
-  const attachmentAccess = attachmentsEnabled && canAccessTicketAttachments(ticket);
-  const attachmentUpload = attachmentAccess
+  const attachmentAccess = canAccessTicketAttachments(ticket);
+  const attachmentUpload = attachmentsEnabled && attachmentAccess
     ? `<input class="is-hidden" type="file" data-attachment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" />
        <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
     : "";
@@ -1840,7 +1840,7 @@ function renderTicketDetail() {
     </div>
     ${attachmentAccess ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
-      <div class="ticket-attachment-list">${(ticket.attachments || []).map((item) => renderTicketAttachment(ticket, item)).join("") || "<p class='meta'>No attachments.</p>"}</div>
+      <div class="ticket-attachment-list">${!attachmentsEnabled ? "<p class='attachment-unavailable'>Attachment storage is currently disabled. Ask an administrator to enable the attachment service.</p>" : (ticket.attachments || []).map((item) => renderTicketAttachment(ticket, item)).join("") || "<p class='meta'>No attachments.</p>"}</div>
     </div>` : ""}
     <div class="detail-section history-action-row"><button class="secondary-action" type="button" data-history data-tooltip="Open, download, or Super Admin edit this ticket history.">Open History</button></div>
   </div>`;
@@ -2070,15 +2070,17 @@ async function addComment(ticketId, internal = false, draftBody = "", file = nul
 }
 
 async function uploadAttachment(ticketId, file, refresh = true) {
-  if (!file) return;
+  if (!file) return true;
   const body = new FormData();
   body.append("file", file);
   try {
     await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/attachments`, { method: "POST", body });
     if (refresh) await hydrateFromBackend();
     notify("Attachment uploaded.");
+    return true;
   } catch (error) {
-    notify(error.message);
+    notify(`Attachment upload failed: ${error.message}`);
+    return false;
   }
 }
 
@@ -3868,12 +3870,13 @@ async function saveTicket() {
         urgency: byId("ticketUrgency").value, channel: byId("ticketChannel").value,
       }),
     });
-    if (attachment) await uploadAttachment(ticket.id, attachment, false);
+    const attachmentUploaded = attachment ? await uploadAttachment(ticket.id, attachment, false) : true;
     state.activeTicketId = ticket.id;
     clearDialogDraft(byId("ticketDialog"));
     byId("ticketDialog").close();
     await hydrateFromBackend();
     switchView("tickets");
+    if (!attachmentUploaded) notify("The ticket was created, but its attachment was not uploaded. Open the ticket and try Add Attachment again.");
   } catch (error) {
     notify(error.message);
   }

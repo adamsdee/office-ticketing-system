@@ -77,7 +77,7 @@ When operating behind a reverse proxy, set `BUYBETTER_TRUSTED_PROXY_IPS` to a JS
 
 Attachments are stored outside the public web root under random server-generated names and can be downloaded only through an authorized ticket request. Allowed formats are PDF, PNG, JPEG, UTF-8 text, DOCX, and XLSX; extensions and content signatures must agree. The default limit is 10 MiB.
 
-Production attachment uploads fail configuration validation unless `BUYBETTER_CLAMAV_HOST` points to a reachable ClamAV daemon. Scanner failure rejects the upload rather than accepting an unscanned file. Set `BUYBETTER_ATTACHMENTS_ENABLED=false` if scanning and durable private attachment storage are not available. Back up the attachment volume together with PostgreSQL and restore both to the same recovery point.
+Production attachment uploads fail configuration validation unless `BUYBETTER_CLAMAV_HOST` points to a reachable ClamAV daemon. The supplied `compose.yml` starts the official private ClamAV service, enables attachments, and keeps uploaded files in the `attachment_data` volume; port 3310 is not published to the internet. Scanner failure rejects the upload rather than accepting an unscanned file. Back up the attachment volume together with PostgreSQL and restore both to the same recovery point.
 
 ## Backup and recovery
 

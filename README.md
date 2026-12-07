@@ -31,6 +31,6 @@ Passwords use Argon2 hashes. Authentication uses server-side sessions, HttpOnly 
 
 ## Production deployment
 
-Production uses PostgreSQL and must run `alembic upgrade head` before starting the service. The repository includes a non-root `Dockerfile`, PostgreSQL `compose.yml`, health probes, protected Prometheus metrics, CI, and backup verification helpers.
+Production uses PostgreSQL and must run `alembic upgrade head` before starting the service. The repository includes a non-root `Dockerfile`, PostgreSQL and private ClamAV services in `compose.yml`, durable attachment storage, health probes, protected Prometheus metrics, CI, and backup verification helpers.
 
 Follow [`docs/operations.md`](docs/operations.md) for deployment and recovery, [`docs/releasing.md`](docs/releasing.md) for immutable versioned releases, [`docs/launch-checklist.md`](docs/launch-checklist.md) for environment preflight, and [`docs/uat-plan.md`](docs/uat-plan.md) for business acceptance and launch sign-off. HTTPS, secrets storage, off-host backups, alerting, and restore drills are responsibilities of the selected hosting platform.

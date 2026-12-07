@@ -14,11 +14,19 @@ services:
       timeout: 5s
       retries: 5
 
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+
   web:
     build: .
     restart: unless-stopped
     depends_on:
       db:
+        condition: service_healthy
+      clamav:
         condition: service_healthy
     environment:
       BUYBETTER_ENVIRONMENT: production
@@ -35,8 +43,9 @@ services:
       BUYBETTER_SMTP_FROM_EMAIL: ${BUYBETTER_SMTP_FROM_EMAIL:?set BUYBETTER_SMTP_FROM_EMAIL}
       BUYBETTER_SMTP_FROM_NAME: ${BUYBETTER_SMTP_FROM_NAME:-BuyBetter Service Desk}
       BUYBETTER_SMTP_USE_TLS: ${BUYBETTER_SMTP_USE_TLS:-true}
-      BUYBETTER_ATTACHMENTS_ENABLED: ${BUYBETTER_ATTACHMENTS_ENABLED:-false}
-      BUYBETTER_CLAMAV_HOST: ${BUYBETTER_CLAMAV_HOST:-}
+      BUYBETTER_ATTACHMENTS_ENABLED: "true"
+      BUYBETTER_CLAMAV_HOST: clamav
+      BUYBETTER_CLAMAV_PORT: "3310"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -46,3 +55,4 @@ services:
 volumes:
   postgres_data:
   attachment_data:
+  clamav_data:
