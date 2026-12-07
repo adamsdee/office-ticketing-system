@@ -1856,6 +1856,8 @@ function renderTicketDetail() {
   byId("ticketDetail").querySelector("[data-comment]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, false));
   byId("ticketDetail").querySelector("[data-internal-note]")?.addEventListener("click", () => openTicketCommentComposer(ticket.id, true));
   byId("ticketDetail").querySelector("[data-ticket-comment-body]")?.addEventListener("input", (event) => { ticketCommentDraft.body = event.target.value; });
+  byId("ticketDetail").querySelector("[data-comment-file]")?.addEventListener("change", () => renderSelectedCommentAttachment());
+  byId("ticketDetail").querySelector("[data-remove-comment-file]")?.addEventListener("click", clearSelectedCommentAttachment);
   byId("ticketDetail").querySelector("[data-send-ticket-comment]")?.addEventListener("click", () => {
     const file = byId("ticketDetail").querySelector("[data-comment-file]")?.files?.[0] || null;
     addComment(ticket.id, ticketCommentDraft.internal, ticketCommentDraft.body, file);
@@ -2036,7 +2038,13 @@ function ticketCommentControls(ticket) {
   return `${buttons}<div class="ticket-comment-composer">
     <div><strong>${internal ? "Internal Note" : "Reply to Requester"}</strong><p class="meta">${internal ? "Visible only to support staff." : "This reply will be visible to the requester."}</p></div>
     <label>${internal ? "Note" : "Reply"}<textarea data-ticket-comment-body maxlength="10000" placeholder="${internal ? "Write a private internal note" : "Write your reply"}">${escapeHtml(ticketCommentDraft.body)}</textarea></label>
-    ${attachmentsEnabled ? '<label>Attachment (optional)<input type="file" data-comment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>' : ""}
+    ${attachmentsEnabled ? `<div class="ticket-create-attachment-field">
+      <label>Attachment (optional)<input type="file" data-comment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" /></label>
+      <div class="selected-attachment is-hidden" data-comment-file-preview>
+        <span><strong data-comment-file-name></strong><small data-comment-file-size></small></span>
+        <button class="quiet-action danger-text" type="button" data-remove-comment-file>Remove</button>
+      </div>
+    </div>` : ""}
     <div class="dialog-actions"><button class="quiet-action" type="button" data-cancel-ticket-comment>Cancel</button><button class="primary-action" type="button" data-send-ticket-comment>${internal ? "Add Note" : "Send Reply"}</button></div>
   </div>`;
 }
@@ -2049,6 +2057,22 @@ function openTicketCommentComposer(ticketId, internal) {
 
 function resetTicketCommentDraft() {
   ticketCommentDraft = { ticketId: null, internal: false, body: "" };
+}
+
+function renderSelectedCommentAttachment() {
+  const detail = byId("ticketDetail");
+  const file = detail.querySelector("[data-comment-file]")?.files?.[0];
+  detail.querySelector("[data-comment-file-preview]")?.classList.toggle("is-hidden", !file);
+  const name = detail.querySelector("[data-comment-file-name]");
+  const size = detail.querySelector("[data-comment-file-size]");
+  if (name) name.textContent = file?.name || "";
+  if (size) size.textContent = file ? formatFileSize(file.size) : "";
+}
+
+function clearSelectedCommentAttachment() {
+  const input = byId("ticketDetail").querySelector("[data-comment-file]");
+  if (input) input.value = "";
+  renderSelectedCommentAttachment();
 }
 
 async function addComment(ticketId, internal = false, draftBody = "", file = null) {

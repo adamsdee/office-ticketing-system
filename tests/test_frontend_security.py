@@ -367,6 +367,8 @@ class FrontendSecurityTests(unittest.TestCase):
     self.assertIn("function openTicketCommentComposer(ticketId, internal)", self.javascript)
     self.assertIn('data-send-ticket-comment', self.javascript)
     self.assertIn('data-cancel-ticket-comment', self.javascript)
+    self.assertIn('data-remove-comment-file', self.javascript)
+    self.assertIn('function clearSelectedCommentAttachment()', self.javascript)
     self.assertIn('This reply will be visible to the requester.', self.javascript)
     self.assertIn('Visible only to support staff.', self.javascript)
     self.assertIn('class="internal-note-tag">Internal Note</span>', self.javascript)
