@@ -4408,9 +4408,10 @@ function notify(message, type = "info", action) {
     return expiration;
   };
   if (action) {
+    toast.classList.add("app-toast-with-action");
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "toast-action";
+    button.className = "secondary-action toast-action";
     button.textContent = action.label;
     button.addEventListener("click", () => {
       window.clearTimeout(timeout);

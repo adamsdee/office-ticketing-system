@@ -3034,12 +3034,17 @@ dialog::backdrop {
   border-left-color: var(--red);
 }
 
+.app-toast-with-action {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
 .toast-action {
-  margin-inline-start: 12px;
-  padding: 6px 10px;
-  color: var(--primary-dark);
-  background: var(--primary-soft);
-  box-shadow: none;
+  flex: none;
+  margin-inline-start: auto;
+  pointer-events: auto;
 }
 
 .ticket-comment-composer {
