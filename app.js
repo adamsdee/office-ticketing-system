@@ -291,6 +291,7 @@ let activityDetailOpen = false;
 let expandedKnowledgeArticleTitle = null;
 let clockTimer = null;
 let syncTimer = null;
+const pendingTicketDeletes = new Map();
 let backendAvailable = location.protocol.startsWith("http");
 let backendVersion = null;
 let applyingRemoteState = false;
@@ -605,7 +606,7 @@ function visibleTickets() {
 function scopedTickets() {
   const user = currentUser();
   if (!user) return [];
-  let tickets = [...state.tickets];
+  let tickets = state.tickets.filter((ticket) => !pendingTicketDeletes.has(ticket.id));
   if (user.role === "user") tickets = tickets.filter((ticket) => ticket.requesterId === user.id);
   if (user.role === "team_lead") {
     const memberIds = teamMemberIdsForLead(user.id);
@@ -764,6 +765,9 @@ function applyBootstrap(payload) {
 }
 
 function bindEvents() {
+  window.addEventListener("pagehide", () => {
+    pendingTicketDeletes.forEach((finish) => finish());
+  });
   byId("loginButton").addEventListener("click", login);
   byId("showLoginPassword").addEventListener("change", () => {
     byId("loginPassword").type = byId("showLoginPassword").checked ? "text" : "password";
@@ -1018,7 +1022,10 @@ async function login() {
 }
 
 async function logout(callBackend = true) {
-  if (callBackend) await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => null);
+  if (callBackend) {
+    await Promise.all([...pendingTicketDeletes.values()].map((finish) => finish()));
+    await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => null);
+  }
   sessionStorage.removeItem(SESSION_KEY);
   csrfToken = "";
   byId("loginPassword").value = "";
@@ -1893,15 +1900,40 @@ function renderTicketAttachment(ticket, attachment) {
 async function deleteTicket(ticketId) {
   if (!canPermanentlyDelete()) return notify("Only Super Admin can permanently delete tickets.");
   const ticket = state.tickets.find((item) => item.id === ticketId);
-  if (!ticket || !await confirmAppAction({ title: "Delete Ticket", message: `Permanently delete ${ticketLabel(ticket)} and all of its comments, history, and attachments? This cannot be undone.`, confirmLabel: "Delete", danger: true })) return;
-  try {
-    await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, { method: "DELETE" });
-    closeTicketDetailLayer(false);
-    await hydrateFromBackend();
-    notify("Ticket deleted.", "success");
-  } catch (error) {
-    notify(error.message, "error");
-  }
+  if (!ticket || pendingTicketDeletes.has(ticketId)) return;
+  const actorId = currentUser().id;
+  if (!await confirmAppAction({
+    title: "Delete Ticket",
+    message: `Delete ${ticketLabel(ticket)} and all of its comments, history, and attachments? You can undo this while the notification is visible.`,
+    confirmLabel: "Delete",
+    danger: true,
+  }) || currentUser()?.id !== actorId || pendingTicketDeletes.has(ticketId)) return;
+
+  const finish = notify(`${ticketLabel(ticket)} deleted.`, "success", {
+    label: "Undo",
+    onClick: () => {
+      pendingTicketDeletes.delete(ticketId);
+      if (currentUser()?.id !== actorId) return;
+      renderCurrentView();
+      notify("Ticket deletion undone.", "success");
+    },
+    onExpire: async () => {
+      try {
+        if (currentUser()?.id !== actorId || !canPermanentlyDelete()) return;
+        await apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}`, { method: "DELETE", keepalive: true });
+        await hydrateFromBackend();
+      } catch (error) {
+        notify(error.message, "error");
+      } finally {
+        pendingTicketDeletes.delete(ticketId);
+        if (currentUser()?.id === actorId) renderCurrentView();
+      }
+    },
+  });
+  pendingTicketDeletes.set(ticketId, finish);
+  closeTicketDetailLayer(false);
+  closeGlobalSearchResults();
+  renderCurrentView();
 }
 
 async function deleteTicketAttachment(ticketId, attachmentId) {
@@ -4361,13 +4393,35 @@ function requestAppText(options) {
   return openAppAction({ ...options, input: true });
 }
 
-function notify(message, type = "info") {
+function notify(message, type = "info", action) {
   const toast = document.createElement("div");
   toast.className = `app-toast ${type === "error" ? "error" : ""}`;
   toast.setAttribute("role", type === "error" ? "alert" : "status");
   toast.textContent = String(message || "Something went wrong.");
+  let expiration;
+  const expire = () => {
+    window.clearTimeout(timeout);
+    if (toast.isConnected) {
+      toast.remove();
+      expiration = action?.onExpire();
+    }
+    return expiration;
+  };
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "toast-action";
+    button.textContent = action.label;
+    button.addEventListener("click", () => {
+      window.clearTimeout(timeout);
+      toast.remove();
+      action.onClick();
+    });
+    toast.appendChild(button);
+  }
   byId("toastRegion").appendChild(toast);
-  window.setTimeout(() => toast.remove(), 5000);
+  const timeout = window.setTimeout(expire, 5000);
+  return expire;
 }
 
 init();

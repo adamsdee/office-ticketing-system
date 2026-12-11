@@ -3006,6 +3006,14 @@ dialog::backdrop {
   border-left-color: var(--red);
 }
 
+.toast-action {
+  margin-inline-start: 12px;
+  padding: 6px 10px;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  box-shadow: none;
+}
+
 .ticket-comment-composer {
   display: grid;
   gap: 10px;
