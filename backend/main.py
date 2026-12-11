@@ -462,7 +462,7 @@ def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
   } for item in db.scalars(history_query.order_by(TicketHistory.created_at))]
   attachment_items = db.scalars(select(TicketAttachment).where(
     TicketAttachment.ticket_id == ticket.id,
-  ).order_by(TicketAttachment.created_at)) if can_access_ticket_attachments(actor, ticket) else []
+  ).order_by(TicketAttachment.created_at))
   result["attachments"] = [{
     "id": item.id, "name": item.original_name, "contentType": item.content_type,
     "sizeBytes": item.size_bytes, "uploadedById": item.uploaded_by_id, "createdAt": item.created_at.isoformat(),
@@ -793,7 +793,7 @@ def download_attachment(
   if not settings.attachments_enabled:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachments are disabled")
   ticket = db.get(Ticket, ticket_id)
-  if not ticket or not can_access_ticket_attachments(user, ticket):
+  if not ticket or not can_view_ticket(user, ticket, team_member_ids(db, user)):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
   attachment = db.get(TicketAttachment, attachment_id)
   if not attachment or attachment.ticket_id != ticket.id or attachment.scan_status not in {"clean", "not_configured"}:

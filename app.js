@@ -765,6 +765,7 @@ function applyBootstrap(payload) {
 }
 
 function bindEvents() {
+  bindTooltips();
   window.addEventListener("pagehide", () => {
     pendingTicketDeletes.forEach((finish) => finish());
   });
@@ -1808,8 +1809,7 @@ function renderTicketDetail() {
   const commentButtons = canCommentOnTicket(ticket)
     ? ticketCommentControls(ticket)
     : "";
-  const attachmentAccess = canAccessTicketAttachments(ticket);
-  const attachmentUpload = attachmentsEnabled && attachmentAccess
+  const attachmentUpload = attachmentsEnabled && canAccessTicketAttachments(ticket)
     ? `<input class="is-hidden" type="file" data-attachment-file accept=".png,.jpg,.jpeg,.pdf,.csv,.xlsx" />
        <button class="secondary-action" type="button" data-attachment-upload>Add Attachment</button>`
     : "";
@@ -1853,7 +1853,7 @@ function renderTicketDetail() {
       }
       ${commentButtons || "<p class='meta'>Commenting is not available for your role on this ticket.</p>"}
     </div>
-    ${attachmentAccess ? `<div class="detail-section">
+    ${attachmentsEnabled || canAccessTicketAttachments(ticket) ? `<div class="detail-section">
       <div class="panel-heading"><h2>Attachments</h2>${attachmentUpload}</div>
       <div class="ticket-attachment-list">${!attachmentsEnabled ? "<p class='attachment-unavailable'>Attachment storage is currently disabled. Ask an administrator to enable the attachment service.</p>" : (ticket.attachments || []).map((item) => renderTicketAttachment(ticket, item)).join("") || "<p class='meta'>No attachments.</p>"}</div>
     </div>` : ""}
@@ -4391,6 +4391,68 @@ async function confirmAppAction(options) {
 
 function requestAppText(options) {
   return openAppAction({ ...options, input: true });
+}
+
+function bindTooltips() {
+  const tooltip = document.createElement("div");
+  tooltip.className = "app-tooltip";
+  tooltip.id = "appTooltip";
+  tooltip.setAttribute("role", "tooltip");
+  tooltip.setAttribute("popover", "manual");
+  tooltip.hidden = true;
+  document.body.appendChild(tooltip);
+  let anchor = null;
+  let previousDescription = null;
+
+  function hide() {
+    if (!anchor) return;
+    if (previousDescription === null) anchor.removeAttribute("aria-describedby");
+    else anchor.setAttribute("aria-describedby", previousDescription);
+    tooltip.hidePopover?.();
+    tooltip.hidden = true;
+    anchor = null;
+  }
+
+  function show(event) {
+    if (event.pointerType === "touch") return;
+    const target = event.target.closest("[data-tooltip]");
+    if (!target || target === anchor || !target.dataset.tooltip) return;
+    hide();
+    anchor = target;
+    previousDescription = anchor.getAttribute("aria-describedby");
+    anchor.setAttribute("aria-describedby", [previousDescription, tooltip.id].filter(Boolean).join(" "));
+    tooltip.textContent = anchor.dataset.tooltip;
+    tooltip.hidden = false;
+    tooltip.showPopover?.();
+
+    const gap = 8;
+    const viewport = document.documentElement;
+    const bounds = anchor.getBoundingClientRect();
+    const { width, height } = tooltip.getBoundingClientRect();
+    const left = bounds.left + (bounds.width - width) / 2;
+    const above = bounds.top - height - gap;
+    const below = bounds.bottom + gap;
+    const top = above >= gap || bounds.top > viewport.clientHeight - bounds.bottom ? above : below;
+    tooltip.style.left = `${Math.max(gap, Math.min(left, viewport.clientWidth - width - gap))}px`;
+    tooltip.style.top = `${Math.max(gap, Math.min(top, viewport.clientHeight - height - gap))}px`;
+  }
+
+  function leave(event) {
+    if (anchor?.contains(event.target) && !anchor.contains(event.relatedTarget)) hide();
+  }
+
+  document.addEventListener("pointerover", show);
+  document.addEventListener("pointerout", leave);
+  document.addEventListener("focusin", (event) => {
+    if (event.target.matches(":focus-visible")) show(event);
+  });
+  document.addEventListener("focusout", leave);
+  document.addEventListener("pointerdown", hide);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hide();
+  });
+  window.addEventListener("scroll", hide, { capture: true, passive: true });
+  window.addEventListener("resize", hide);
 }
 
 function notify(message, type = "info", action) {

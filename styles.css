@@ -3170,41 +3170,27 @@ dialog::backdrop {
   color: var(--muted);
 }
 
-[data-tooltip] {
-  position: relative;
-}
-
-[data-tooltip]::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 10px);
-  z-index: 10;
+.app-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 400;
   width: max-content;
-  max-width: 260px;
+  max-width: min(260px, calc(100vw - 16px));
+  margin: 0;
   padding: 8px 10px;
+  border: 0;
   border-radius: 7px;
   background: #21164c;
   color: #fff;
   font-size: 12px;
   line-height: 1.35;
   white-space: normal;
+  overflow-wrap: anywhere;
   box-shadow: 0 10px 24px rgba(33, 22, 76, 0.22);
-  opacity: 0;
   pointer-events: none;
-  translate: -50% 0;
-}
-
-[data-tooltip]:hover::after,
-[data-tooltip]:focus-visible::after {
-  opacity: 1;
 }
 
 @media (max-width: 1180px) {
-  [data-tooltip]::after {
-    display: none;
-  }
-
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3829,5 +3815,105 @@ dialog::backdrop {
 
   .knowledge-topic-list {
     max-height: none;
+  }
+}
+
+@media (min-width: 721px) {
+  body {
+    font-size: 13px;
+  }
+
+  .app-shell {
+    grid-template-columns: clamp(190px, 16vw, 224px) minmax(0, 1fr);
+  }
+
+  .sidebar {
+    padding: 16px 14px;
+  }
+
+  .sidebar,
+  .sidebar-menu {
+    gap: 14px;
+  }
+
+  .brand-logo {
+    width: 44px;
+    height: 44px;
+  }
+
+  .nav {
+    gap: 4px;
+  }
+
+  .nav button,
+  .logout-button {
+    min-height: 34px;
+  }
+
+  .monthly-report-card {
+    padding: 12px 10px;
+  }
+
+  .monthly-report-icon {
+    width: 42px;
+    height: 34px;
+    font-size: 20px;
+  }
+
+  .workspace {
+    padding: 16px;
+  }
+
+  .topbar,
+  .metric-grid,
+  .manager-dashboard {
+    margin-bottom: 12px;
+  }
+
+  .panel,
+  .dialog-card {
+    padding: 12px;
+  }
+
+  .primary-action,
+  .secondary-action,
+  .quiet-action,
+  .danger-action,
+  .text-action,
+  .icon-button,
+  .notification-bell {
+    min-height: 34px;
+    padding-inline: 12px;
+  }
+
+  th,
+  td {
+    padding-block: 8px;
+  }
+
+  .manager-welcome h2 {
+    font-size: clamp(23px, 2vw, 29px);
+  }
+
+  .dashboard-summary-card {
+    min-height: 0;
+  }
+
+  .ticket-gauge-wrap,
+  .timing-metric-list,
+  .usage-leaderboard {
+    margin-top: 12px;
+  }
+
+  .timing-metric-list {
+    gap: 4px;
+  }
+
+  .timing-metric-item {
+    padding-block: 5px;
+  }
+
+  .leaderboard-row {
+    padding-block: 6px;
   }
 }

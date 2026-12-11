@@ -450,11 +450,22 @@ class ProductionApiTests(unittest.TestCase):
     self.assertEqual(download.status_code, 200)
     self.assertEqual(download.content, b"%PDF-1.4\n%%EOF")
     self.assertIn("attachment", download.headers["content-disposition"])
+    with self.session_factory.begin() as db:
+      db.get(Ticket, "TK-ONE").status = "Closed"
+    closed_ticket = next(item for item in self.client.get("/api/bootstrap").json()["tickets"] if item["id"] == "TK-ONE")
+    self.assertEqual(closed_ticket["status"], "Closed")
+    self.assertEqual([item["id"] for item in closed_ticket["attachments"]], [attachment_id])
     preview = self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}?view=true")
     self.assertEqual(preview.status_code, 200)
     self.assertIn("inline", preview.headers["content-disposition"])
     self.login("admin", "SecureAdmin123!")
     self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}").status_code, 200)
+    with self.session_factory.begin() as db:
+      db.get(User, "U-ADMIN").role = "team_lead"
+      db.get(User, "U-ONE").lead_id = "U-ADMIN"
+    lead_ticket = next(item for item in self.client.get("/api/bootstrap").json()["tickets"] if item["id"] == "TK-ONE")
+    self.assertEqual([item["id"] for item in lead_ticket["attachments"]], [attachment_id])
+    self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}?view=true").status_code, 200)
     self.login("usertwo", "SecureUser456!")
     self.assertEqual(self.client.get(f"/api/tickets/TK-ONE/attachments/{attachment_id}").status_code, 404)
 
