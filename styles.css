@@ -1054,6 +1054,34 @@ h2 {
   font-size: 13px;
 }
 
+@media (min-width: 721px) {
+  #assetMetricGrid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(100px, 1fr);
+    gap: 8px;
+    overflow-x: auto;
+  }
+
+  #assetMetricGrid .metric-card {
+    min-width: 0;
+    padding: 8px 10px;
+    border-left-width: 4px;
+  }
+
+  #assetMetricGrid strong {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+
+  #assetMetricGrid span {
+    display: block;
+    font-size: 12px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+
 .dashboard-layout,
 .knowledge-layout,
 .settings-grid,
