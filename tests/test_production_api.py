@@ -286,6 +286,10 @@ class ProductionApiTests(unittest.TestCase):
       headers={"X-CSRF-Token": csrf},
     )
     self.assertEqual(response.status_code, 204, response.text)
+    activity = self.client.get("/api/bootstrap").json()["activityLogs"]
+    reset = next(item for item in activity if item["action"] == "user.password_reset")
+    self.assertEqual(reset["actorId"], "U-ADMIN")
+    self.assertEqual(reset["details"], "User User Two")
     self.client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
 
     old_login = self.client.post("/api/auth/login", json={"username": "usertwo", "password": "SecureUser456!"})

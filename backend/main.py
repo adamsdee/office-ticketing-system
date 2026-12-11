@@ -10,9 +10,9 @@ import re
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import delete as sa_delete, func, or_, select, update
+from sqlalchemy import and_, delete as sa_delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -433,15 +433,30 @@ def scoped_people_query(user: User):
 def audit_rows_for(db: Session, user: User, since: datetime | None = None, limit: int = 250) -> list[dict]:
   if user.role not in MANAGER_ROLES:
     return []
-  query = select(AuditEvent).where(AuditEvent.archived_at.is_(None)).order_by(AuditEvent.created_at.desc()).limit(limit)
+  target = aliased(User)
+  query = (
+    select(AuditEvent, target.first_name, target.last_name)
+    .outerjoin(target, and_(AuditEvent.entity_type == "user", AuditEvent.entity_id == target.id))
+    .where(AuditEvent.archived_at.is_(None))
+    .order_by(AuditEvent.created_at.desc())
+    .limit(limit)
+  )
   if since:
     query = query.where(AuditEvent.created_at > since)
   if user.role == "admin":
     query = query.where(or_(AuditEvent.actor_id.is_(None), AuditEvent.actor_id.not_in(select(User.id).where(User.role == "super_admin"))))
-  return [{
-    "id": item.id, "actorId": item.actor_id, "action": item.action,
-    "details": f"{item.entity_type} {item.entity_id or ''}".strip(), "at": item.created_at.isoformat(),
-  } for item in db.scalars(query)]
+  rows = []
+  for item, first_name, last_name in db.execute(query):
+    if item.entity_type == "user" and item.entity_id:
+      name = " ".join(part for part in (first_name, last_name) if part)
+      details = f"User {name}" if name else "Former user"
+    else:
+      details = f"{item.entity_type} {item.entity_id or ''}".strip()
+    rows.append({
+      "id": item.id, "actorId": item.actor_id, "action": item.action,
+      "details": details, "at": item.created_at.isoformat(),
+    })
+  return rows
 
 
 def client_ticket(db: Session, ticket: Ticket, actor: User) -> dict:
