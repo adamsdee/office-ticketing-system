@@ -3426,6 +3426,14 @@ dialog::backdrop {
     flex-direction: column;
   }
 
+  .topbar > :first-child {
+    flex: none;
+  }
+
+  .topbar > :first-child:not(:has(> :not(.is-hidden))) {
+    display: none;
+  }
+
   .toolbar {
     gap: 8px;
     margin-bottom: 10px;
