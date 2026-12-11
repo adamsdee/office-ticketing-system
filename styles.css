@@ -2964,6 +2964,9 @@ dialog::backdrop {
 }
 
 #appActionDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   width: min(460px, calc(100vw - 32px));
 }
 
